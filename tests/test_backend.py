@@ -472,13 +472,17 @@ def electricity_handoff():
     return json.loads((HANDOFF_DIR / "electricity-2025-06.json").read_text(encoding="utf-8"))
 
 
-def test_electricity_peer_comparison_round_trip(live):
-    client, engine = live
-    login(client, "admin")
+def seed_utility_handoff(engine):
     fixture = (HANDOFF_DIR / "seed.sql").read_text(encoding="utf-8")
     seed = fixture.split("BEGIN;", 1)[1].rsplit("COMMIT;", 1)[0]
     with engine.begin() as connection:
         connection.connection.driver_connection.execute(seed, prepare=False)
+
+
+def test_electricity_peer_comparison_round_trip(live):
+    client, engine = live
+    login(client, "admin")
+    seed_utility_handoff(engine)
 
     legacy = electricity_handoff()
     peers = legacy["peer_comparison"] | FULL_PEER_FIELDS
@@ -559,3 +563,55 @@ def test_peer_deviation_equal_to_threshold_is_within_limit():
     }
     result = AnalyticsImport.model_validate(payload | {"peer_comparison": peers})
     assert result.model_dump(mode="json")["peer_comparison"] == peers
+
+
+def test_water_usage_indicators_acceptance_files(live, monkeypatch, capsys):
+    client, engine = live
+    login(client, "admin")
+    seed_utility_handoff(engine)
+
+    def import_file(name):
+        monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(HANDOFF_DIR / name)])
+        cli.main()
+        return capsys.readouterr().out.strip()
+
+    path = "offices/pilot-184635/analytics"
+    june = {"resource": "water", "start": "2025-06-01", "end": "2025-07-01"}
+    july = {"resource": "water", "start": "2025-07-01", "end": "2025-08-01"}
+
+    assert import_file("water-2025-06.json") == "imported"
+    before = request(client, "GET", path, params=june)
+    assert before["usage_indicators"] is None
+
+    assert import_file("water-2025-06.draft.json") == "imported"
+    assert import_file("water-2025-06.draft.json") == "already imported"
+    assert import_file("water-2025-06.json") == "already imported"
+    assert request(client, "GET", path, params=june) == before | {
+        "usage_indicators": {"visitors": 3026, "liters_per_visitor": "5.5258"},
+    }
+
+    assert import_file("water-2025-07.draft.json") == "imported"
+    assert import_file("water-2025-07.draft.json") == "already imported"
+    card = request(client, "GET", path, params=july)
+    assert card["analysis_status"] == "review_required"
+    assert card["usage_indicators"] == {"visitors": 4155, "liters_per_visitor": "5.3236"}
+
+    payload = json.loads((HANDOFF_DIR / "water-2025-06.draft.json").read_text(encoding="utf-8"))
+    result = AnalyticsImport.model_validate(payload | {
+        "usage_indicators": {"visitors": 3027, "liters_per_visitor": "5.5240"},
+    })
+    with engine.begin() as connection:
+        with pytest.raises(ValueError, match="A different result already exists"):
+            import_result(connection, result)
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 2
+
+
+def test_usage_indicators_require_water_and_visitors_for_a_ratio():
+    payload = electricity_handoff() | {"usage_indicators": {"visitors": 8, "liters_per_visitor": "2.3"}}
+    with pytest.raises(ValueError, match="only available for water"):
+        AnalyticsImport.model_validate(payload)
+    payload = json.loads((HANDOFF_DIR / "water-2025-06.draft.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="must be null when there are no visitors"):
+        AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": "2.3"}})
+    result = AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": None}})
+    assert result.usage_indicators.liters_per_visitor is None

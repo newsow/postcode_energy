@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, ValidationInfo, field_validator, model_validator
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 
 from app.analytics_input import input_rows
 from app.analytics_snapshot import period_bounds, period_snapshot
@@ -28,6 +28,17 @@ class Hypothesis(Input):
     recommended_action: str = Field(min_length=1)
 
 
+class WaterUsageIndicators(Input):
+    visitors: Annotated[int, Field(strict=True, ge=0)]
+    liters_per_visitor: Annotated[str, StringConstraints(pattern=r"^[0-9]+(?:\.[0-9]+)?$")] | None
+
+    @model_validator(mode="after")
+    def validate_visitors(self):
+        if self.visitors == 0 and self.liters_per_visitor is not None:
+            raise ValueError("liters_per_visitor must be null when there are no visitors")
+        return self
+
+
 class AnalyticsResult(Input):
     office_id: Id
     resource: Id
@@ -48,6 +59,7 @@ class AnalyticsResult(Input):
     analysis_status: Label
     status_reasons: list[str] = Field(default_factory=list)
     peer_comparison: ElectricityPeerComparison | LegacyElectricityPeers | dict[str, JsonValue] | None = None
+    usage_indicators: WaterUsageIndicators | None = None
     model_type: Label | None = None
     model_version: Label | None = None
     input_version: InputVersion | None = None
@@ -73,6 +85,11 @@ class AnalyticsResult(Input):
     def validate_result(self):
         if not valid_period(self.period_start, self.period_end_exclusive):
             raise ValueError("Expected local dates with period_end_exclusive after period_start")
+        if self.usage_indicators is not None:
+            if self.resource != "water" or self.analysis_status == "not_applicable":
+                raise ValueError("usage_indicators are only available for water")
+            if self.actual_consumption is None and self.usage_indicators.liters_per_visitor is not None:
+                raise ValueError("liters_per_visitor requires measured water consumption")
         comparison = (
             self.expected_consumption, self.expected_consumption_lower, self.expected_consumption_upper,
             self.deviation_consumption,
@@ -210,6 +227,19 @@ def import_result(db, imported) -> bool | None:
         previous = AnalyticsResult.model_validate(existing["payload"])
         if previous.model_dump(exclude={"calculated_at"}) == result.model_dump(exclude={"calculated_at"}):
             return False
+        shared_fields = {"calculated_at", "usage_indicators"}
+        if (
+            result.resource == "water"
+            and previous.model_dump(exclude=shared_fields) == result.model_dump(exclude=shared_fields)
+        ):
+            if result.usage_indicators is None:
+                return False
+            if previous.usage_indicators is None:
+                enriched = previous.model_copy(update={"usage_indicators": result.usage_indicators})
+                db.execute(update(analytics_results).where(analytics_results.c.id == existing["id"]).values(
+                    payload=enriched.model_dump(mode="json"),
+                ))
+                return True
         raise ValueError("A different result already exists for this input and model version")
 
     if supplied_version is not None:
