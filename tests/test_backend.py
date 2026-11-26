@@ -1,0 +1,458 @@
+import io
+import json
+import os
+import sys
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, func, insert, select, text, update
+
+from app import cli, db, main
+from app.analytics import AnalyticsImport, import_result
+from app.auth import hasher
+from app.cli import export_intervals, seed_demo
+from app.tables import analytics_results, offices, users
+
+PASSWORD = "integration-test-password"
+JAN = "2025-01-01T00:00:00+03:00"
+FEB = "2025-02-01T00:00:00+03:00"
+
+
+@pytest.fixture
+def live(monkeypatch):
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a PostgreSQL database for integration tests")
+    schema = "test_" + uuid4().hex
+    control = create_engine(url)
+    with control.begin() as connection:
+        connection.execute(text(f"CREATE SCHEMA {schema}"))
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema},public -ctimezone=UTC"})
+    monkeypatch.setattr(db, "engine", engine)
+    monkeypatch.setattr(main, "engine", engine)
+    try:
+        config = Config("alembic.ini")
+        config.attributes["version_table_schema"] = schema
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            seed_demo(connection)
+            seed_demo(connection)
+            password_hash = hasher.hash(PASSWORD)
+            for role, office_id, region_id in [
+                ("admin", None, None), ("operator", "demo-145", None), ("office_manager", "demo-145", None),
+                ("engineer", "demo-145", None), ("regional_manager", None, "demo-region"),
+            ]:
+                connection.execute(insert(users).values(
+                    id=role, login=role, role=role, office_id=office_id, region_id=region_id,
+                    password_hash=password_hash,
+                ))
+        with TestClient(main.app) as client:
+            yield client, engine
+    finally:
+        engine.dispose()
+        with control.begin() as connection:
+            connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        control.dispose()
+
+
+def login(client, role):
+    response = client.post("/api/v1/auth/login", json={"login": role, "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
+
+
+def request(client, method, path, status=200, **kwargs):
+    response = client.request(method, f"/api/v1/{path}", **kwargs)
+    assert response.status_code == status, response.text
+    return response.json() if response.content else None
+
+
+def report(client, office="demo-145", resource="heat", start="2025-01-01", end="2025-02-01"):
+    return request(client, "GET", f"offices/{office}/consumption",
+                   params={"resource": resource, "start": start, "end": end})
+
+
+def test_openapi_and_authentication():
+    with TestClient(main.app) as client:
+        spec = client.get("/openapi.json").json()
+        assert spec["paths"]["/api/v1/readings/{reading_id}"]["patch"]["security"]
+        assert spec["paths"]["/api/v1/offices/{office_id}/consumption"]["get"]["security"]
+        assert spec["paths"]["/api/v1/offices/{office_id}/analytics"]["get"]["security"]
+        request(client, "GET", "offices", status=401)
+
+
+def test_demo_reports_and_export(live):
+    client, engine = live
+    assert client.get("/healthz").status_code == 200
+    login(client, "admin")
+    january = report(client)
+    assert Decimal(january["consumption"]) == Decimal("26.8")
+    assert Decimal(january["charge_rub"]) == 80400
+    assert january["data_status"] == january["billing_status"] == "complete"
+    assert january["intervals"][0]["reading_revision_ids"] == ["heat-145-jan-r1", "heat-145-feb-r1"]
+    fixed = report(client, "demo-fixed")
+    assert fixed["consumption"] is None
+    assert Decimal(fixed["charge_rub"]) == 60000
+    assert report(client, "demo-fixed", start="2025-01-02")["billing_status"] == "unavailable"
+    assert report(client, resource="water")["data_status"] == "not_applicable"
+    partial = report(client, start="2025-01-02")
+    assert partial["consumption"] is None
+    assert partial["intervals"][0]["contained_in_request"] is False
+
+    stream = io.StringIO()
+    with engine.connect() as connection:
+        export_intervals(connection, stream, "demo-145")
+    row = json.loads(stream.getvalue())
+    assert Decimal(row["consumption"]) == Decimal(january["consumption"])
+    assert row["period_start"] == january["intervals"][0]["period_start"]
+    assert row["period_end_exclusive"] == january["intervals"][0]["period_end_exclusive"]
+    assert row["unit"] == january["unit"]
+    assert "charge_rub" not in row
+
+
+def test_scopes_and_revisions(live):
+    client, _ = live
+    for role in ("office_manager", "engineer", "regional_manager"):
+        login(client, role)
+        assert len(request(client, "GET", "offices")) == (2 if role == "regional_manager" else 1)
+        request(client, "POST", "readings", 403, json={"meter_id": "heat-145", "observed_at": JAN, "value": 100})
+    login(client, "operator")
+    request(client, "GET", "offices/demo-fixed", 404)
+    request(client, "POST", "readings", 409, json={"meter_id": "heat-145", "observed_at": JAN, "value": 100})
+    reading = request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": "2025-01-15T00:00:00+03:00", "quality": "missing",
+    })
+    assert reading["author_id"] == "operator"
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    path = f"readings/{reading['id']}"
+    corrected = request(client, "PATCH", path, json={
+        "quality": "imputed", "source": "reconstruction", "value": "111", "reason": "Тестовое восстановление",
+    })
+    assert corrected["revision"] == 2
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    request(client, "DELETE", path, 204, params={"reason": "Запись проверена"})
+    history = request(client, "GET", path + "/history")
+    assert [row["quality"] for row in history] == ["missing", "imputed", "imputed"]
+    assert history[0]["value"] is None and history[-1]["voided"]
+
+
+def test_tariff_change_and_reset(live):
+    client, _ = live
+    login(client, "admin")
+    request(client, "POST", "tariffs", 409, json={
+        "contract_id": "demo-metered", "valid_from": "2025-01-15", "rate_rub_per_unit": "4000",
+    })
+    request(client, "PATCH", "tariffs/demo-heat-rate", json={"valid_to": "2025-01-15"})
+    request(client, "POST", "tariffs", 201, json={
+        "contract_id": "demo-metered", "valid_from": "2025-01-15", "rate_rub_per_unit": "4000",
+    })
+    result = report(client)
+    assert Decimal(result["consumption"]) == Decimal("26.8")
+    assert result["charge_rub"] is None and "tariff_unresolved" in result["status_reasons"]
+    request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": "2025-01-15T00:00:00+03:00", "value": "110",
+    })
+    assert Decimal(report(client)["charge_rub"]) == 97200
+    request(client, "POST", "meters/heat-145/resets", 201, json={
+        "reset_at": "2025-01-12T00:00:00+03:00", "reason": "Сброс для теста",
+    })
+    result = report(client)
+    assert result["consumption"] is None and result["data_status"] == "partial"
+    assert Decimal(result["known_consumption"]) == Decimal("16.8")
+    assert "meter_reset" in result["status_reasons"]
+
+
+def test_create_office_and_meter_replacement(live):
+    client, _ = live
+    login(client, "admin")
+    office = request(client, "POST", "offices", 201, json={
+        "region_id": "demo-region", "office_type_id": "demo-post-office", "name": "Новое отделение",
+        "address": "Тест", "timezone": "Europe/Moscow",
+    })
+    office_path = f"offices/{office['id']}"
+    assert request(client, "PATCH", office_path, json={"floors": 2})["floors"] == 2
+    request(client, "DELETE", office_path, 204)
+    assert request(client, "GET", office_path)["archived"] is True
+
+    request(client, "DELETE", "meters/heat-145", 204, params={"closed_at": FEB})
+    def create_meter(first, serial, *, replaces=None):
+        return request(client, "POST", "meters", 201, json={
+            "office_resource_id": "demo-145-heat", "serial_number": serial, "active_from": first,
+            "replaces_meter_id": replaces, "measurement_scope": "office", "include_in_total": True,
+        })["id"]
+
+    next_meter = create_meter(FEB, "Replacement", replaces="heat-145")
+    second_meter = create_meter(FEB, "Additive")
+    building_meter = request(client, "POST", "meters", 201, json={
+        "office_resource_id": "demo-145-heat", "serial_number": "Whole building", "active_from": FEB,
+        "measurement_scope": "building", "include_in_total": False,
+    })["id"]
+    march = "2025-03-01T00:00:00+03:00"
+    for meter_id, closing_value in [(next_meter, "0"), (second_meter, "2"), (building_meter, "50")]:
+        for moment, value in [(FEB, "0"), (march, closing_value)]:
+            request(client, "POST", "readings", 201, json={
+                "meter_id": meter_id, "observed_at": moment, "value": value,
+            })
+    result = report(client, start="2025-02-01", end="2025-03-01")
+    assert result["data_status"] == "complete"
+    assert Decimal(result["consumption"]) == 2
+    assert Decimal(result["charge_rub"]) == 6000
+    assert sorted(Decimal(row["consumption"]) for row in result["intervals"]) == [0, 2, 50]
+    whole_building = next(row for row in result["intervals"] if row["meter_id"] == building_meter)
+    assert whole_building["charge_rub"] is None
+
+
+def test_seed_demo_updates_existing_synthetic_area(live):
+    _, engine = live
+    with engine.begin() as connection:
+        area_query = select(offices.c.heated_area_m2).where(offices.c.id == "demo-145")
+        assert connection.scalar(area_query) == 250
+        connection.execute(update(offices).where(offices.c.id == "demo-145").values(heated_area_m2=145))
+        seed_demo(connection)
+        assert connection.scalar(area_query) == 250
+        connection.execute(update(offices).where(offices.c.id == "demo-145").values(
+            heated_area_m2=145, heated_area_source="observed",
+        ))
+        seed_demo(connection)
+        assert connection.scalar(area_query) == 145
+
+
+def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
+    client, engine = live
+    login(client, "office_manager")
+    params = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    path = "offices/demo-145/analytics"
+    request(client, "GET", path, 404, params=params)
+    request(client, "GET", "offices/demo-fixed/analytics", 404, params=params)
+
+    exported = io.StringIO()
+    with engine.connect() as connection:
+        export_intervals(connection, exported, "demo-145")
+    source = json.loads(exported.getvalue())
+    assert Decimal(source["office_features"]["heated_area_m2"]) == 250
+
+    # Test result in the format DS will hand off, with provenance from the real export.
+    payload = {key: source[key] for key in ("office_id", "resource", "unit", "timezone", "input_version")}
+    payload.update(
+        period_start=params["start"], period_end_exclusive=params["end"], model_type="basic",
+        model_version="test-1", calculated_at="2026-11-26T08:00:00Z",
+        actual_consumption=source["consumption"], expected_consumption="20.0", expected_consumption_lower="16.5",
+        expected_consumption_upper="23.5", deviation_consumption="6.8", deviation_pct="34.0",
+        analysis_status="review_required",
+        hypotheses=[{
+            "type": "overheating", "status": "pending", "description": "Возможный перегрев",
+            "evidence": ["Расход выше ожидаемого диапазона", "В отделении измерено 24 °C"],
+            "recommended_action": "Проверить настройки отопления",
+        }],
+    )
+    with engine.begin() as connection:
+        wrong_version = AnalyticsImport.model_validate(payload | {"input_version": "0" * 64})
+        with pytest.raises(ValueError, match="match a current exported"):
+            import_result(connection, wrong_version)
+
+    result_file = tmp_path / "result.json"
+    result_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(result_file)])
+    cli.main()
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == ["imported", "already imported"]
+
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 1
+        conflicting = AnalyticsImport.model_validate(payload | {"analysis_status": "normal"})
+        with pytest.raises(ValueError, match="different result already exists"):
+            import_result(connection, conflicting)
+
+    card = request(client, "GET", path, params=params)
+    assert card["actual_consumption"] == source["consumption"]
+    assert card["expected_consumption"] == "20.0"
+    assert card["expected_consumption_lower"] == "16.5"
+    assert card["expected_consumption_upper"] == "23.5"
+    assert card["deviation_consumption"] == "6.8"
+    assert card["analysis_status"] == "review_required" and card["freshness_status"] == "current"
+    assert card["hypotheses"][0]["recommended_action"] == "Проверить настройки отопления"
+    assert card["potential_payment_savings_rub"] is None and "charge_rub" not in card
+    assert Decimal(report(client)["charge_rub"]) == 80400
+
+    login(client, "operator")
+    request(client, "PATCH", "readings/heat-145-feb", json={"value": "127", "reason": "Уточнение показания"})
+    stale = request(client, "GET", path, params=params)
+    assert stale["freshness_status"] == "stale"
+    assert stale["actual_consumption"] == card["actual_consumption"]
+    assert Decimal(report(client)["consumption"]) == 27
+
+
+def test_processed_period_with_insufficient_data(live):
+    client, engine = live
+    login(client, "admin")
+    march = "2025-03-01T00:00:00+03:00"
+    request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": march, "value": "146.8",
+    })
+    request(client, "POST", "meters", 201, json={
+        "id": "building-heat", "office_resource_id": "demo-fixed-heat",
+        "serial_number": "BUILDING", "measurement_scope": "building", "heat_load_type": "heating",
+        "active_from": JAN,
+    })
+    for observed_at, value in [(JAN, "100"), (FEB, "130")]:
+        request(client, "POST", "readings", 201, json={
+            "meter_id": "building-heat", "observed_at": observed_at, "value": value,
+        })
+
+    settings = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    february = settings | {"start": "2025-02-01", "end": "2025-03-01"}
+    building_path = "offices/demo-fixed/analytics"
+    request(client, "GET", building_path, 404, params=settings)
+
+    def exported(connection, office_id):
+        stream = io.StringIO()
+        export_intervals(connection, stream, office_id)
+        return [json.loads(line) for line in stream.getvalue().splitlines()]
+
+    def result_for(source, period, **fields):
+        values = {key: source[key] for key in ("office_id", "resource", "unit", "timezone", "input_version")}
+        values.update(period_start=period["start"], period_end_exclusive=period["end"],
+                      model_type="basic", model_version="regression-test", calculated_at="2026-11-26T08:00:00Z")
+        return AnalyticsImport.model_validate(values | fields)
+
+    with engine.begin() as connection:
+        for source, period, deviation in zip(exported(connection, "demo-145"), [settings, february], ["6.8", "0"]):
+            result = result_for(
+                source, period, actual_consumption=source["consumption"], expected_consumption="20.0",
+                expected_consumption_lower="16.5", expected_consumption_upper="23.5",
+                deviation_consumption=deviation, analysis_status="review_required" if deviation != "0" else "within_expected",
+            )
+            assert import_result(connection, result)
+            assert not import_result(connection, result)
+        building = result_for(
+            exported(connection, "demo-fixed")[0], settings, analysis_status="insufficient_data",
+            status_reasons=["measurement_scope_not_office"],
+        )
+        assert import_result(connection, building)
+        assert not import_result(connection, building)
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 3
+
+    path = "offices/demo-145/analytics"
+    assert request(client, "GET", path, params=settings)["deviation_consumption"] == "6.8"
+    assert request(client, "GET", path, params=february)["analysis_status"] == "within_expected"
+    card = request(client, "GET", building_path, params=settings)
+    assert card["analysis_status"] == "insufficient_data" and card["freshness_status"] == "current"
+    assert card["status_reasons"] == ["measurement_scope_not_office"]
+    for field in (
+        "actual_consumption", "expected_consumption", "expected_consumption_lower", "expected_consumption_upper",
+        "deviation_consumption", "deviation_pct", "potential_payment_savings_rub",
+    ):
+        assert card[field] is None
+
+    request(client, "POST", "meters/building-heat/resets", 201, json={
+        "reset_at": "2025-01-18T00:00:00+03:00", "reason": "Сброс для теста",
+    })
+    assert request(client, "GET", building_path, params=settings)["freshness_status"] == "stale"
+    without_export = AnalyticsImport.model_validate(building.model_dump() | {"input_version": None})
+    with engine.begin() as connection:
+        assert exported(connection, "demo-fixed") == []
+        assert import_result(connection, without_export)
+        assert not import_result(connection, without_export)
+    card = request(client, "GET", building_path, params=settings)
+    assert card["freshness_status"] == "current"
+    assert card["input_version"] != building.input_version
+
+    request(client, "PATCH", "meters/building-heat", json={"measurement_scope": "office"})
+    assert request(client, "GET", building_path, params=settings)["freshness_status"] == "stale"
+    with engine.begin() as connection:
+        with pytest.raises(ValueError, match="active non-office meter"):
+            import_result(connection, without_export)
+    request(client, "GET", building_path, 404, params=february)
+
+
+def test_insufficient_data_requires_a_reason_and_null_comparison_fields():
+    payload = {
+        "office_id": "demo-145", "resource": "heat", "timezone": "Europe/Moscow", "unit": "Gcal",
+        "period_start": "2025-01-01", "period_end_exclusive": "2025-02-01",
+        "analysis_status": "insufficient_data", "model_type": "basic", "model_version": "regression-test",
+        "calculated_at": "2026-11-26T08:00:00Z",
+    }
+    with pytest.raises(ValueError, match="status_reasons"):
+        AnalyticsImport.model_validate(payload)
+    payload["status_reasons"] = ["measurement_scope_not_office"]
+    with pytest.raises(ValueError, match="must be null"):
+        AnalyticsImport.model_validate(payload | {"expected_consumption": "20"})
+    with pytest.raises(ValueError, match="must be null"):
+        AnalyticsImport.model_validate(payload | {"actual_consumption": "26.8"})
+
+
+def analytics_unavailable(reason, *, resource="heat", unit="Gcal"):
+    return AnalyticsImport.model_validate({
+        "office_id": "demo-145", "resource": resource, "timezone": "Europe/Moscow", "unit": unit,
+        "period_start": "2025-01-01", "period_end_exclusive": "2025-02-01",
+        "analysis_status": "insufficient_data", "status_reasons": [reason],
+        "model_type": "basic", "model_version": "pilot-test", "calculated_at": "2026-11-26T08:00:00Z",
+    })
+
+
+@pytest.mark.parametrize("reason", ["no_exact_interval", "incomplete_weather"])
+def test_replay_of_versionless_result_does_not_refresh_card(live, reason):
+    client, engine = live
+    login(client, "admin")
+    request(client, "DELETE", "readings/heat-145-feb", 204, params={"reason": "Скрыть конечное показание"})
+    path = "offices/demo-145/analytics"
+    params = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    result = analytics_unavailable(reason)
+    with engine.begin() as connection:
+        assert import_result(connection, result)
+        assert not import_result(connection, result)
+    card = request(client, "GET", path, params=params)
+    assert card["freshness_status"] == "current"
+
+    request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": FEB, "value": "126.8",
+    })
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    assert request(client, "GET", path, params=params)["freshness_status"] == "stale"
+    with engine.begin() as connection:
+        if reason == "no_exact_interval":
+            with pytest.raises(ValueError, match="an exact office interval is now available"):
+                import_result(connection, result)
+        else:
+            assert not import_result(connection, result)
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 1
+
+    stale = request(client, "GET", path, params=params)
+    assert stale["freshness_status"] == "stale"
+    assert stale["input_version"] == card["input_version"]
+    assert stale["status_reasons"] == [reason]
+
+
+def test_resource_absence_uses_registry_without_importing_results(live, tmp_path, monkeypatch, capsys):
+    client, engine = live
+    login(client, "admin")
+    path = "offices/demo-145/analytics"
+    params = {"resource": "water", "start": "2025-01-01", "end": "2025-02-01"}
+    absent = request(client, "GET", path, params=params)
+    assert absent["analysis_status"] == absent["data_status"] == "not_applicable"
+    assert absent["status_reasons"] == ["resource_absent"]
+    assert absent["unit"] == "m3" and absent["timezone"] == "Europe/Moscow"
+    for field in ("actual_consumption", "expected_consumption", "input_version", "calculated_at", "freshness_status"):
+        assert absent[field] is None
+    request(client, "GET", path, 404, params=params | {"resource": "unknown"})
+    request(client, "GET", path, 404, params=params | {"resource": "heat"})
+
+    result = analytics_unavailable("resource_absent", resource="water", unit="m3")
+    result_file = tmp_path / "resource-absent.json"
+    result_file.write_text(result.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(result_file)])
+    cli.main()
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == ["resource absent; no result stored"] * 2
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 0
+
+    request(client, "POST", "office-resources", 201, json={"office_id": "demo-145", "resource_id": "water"})
+    request(client, "GET", path, 404, params=params)
+    with engine.begin() as connection:
+        with pytest.raises(ValueError, match="does not apply to a connected resource"):
+            import_result(connection, result)
