@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -456,3 +457,161 @@ def test_resource_absence_uses_registry_without_importing_results(live, tmp_path
     with engine.begin() as connection:
         with pytest.raises(ValueError, match="does not apply to a connected resource"):
             import_result(connection, result)
+
+
+HANDOFF_DIR = Path(__file__).resolve().parents[1] / "ds" / "expanded" / "handoff"
+FULL_PEER_FIELDS = {
+    "upper_deviation_threshold_pct": "54.83",
+    "above_threshold_months_last_3": 2,
+    "comparable_months_last_3": 3,
+    "reason_code": None,
+}
+
+
+def electricity_handoff():
+    return json.loads((HANDOFF_DIR / "electricity-2025-06.json").read_text(encoding="utf-8"))
+
+
+def seed_utility_handoff(engine):
+    fixture = (HANDOFF_DIR / "seed.sql").read_text(encoding="utf-8")
+    seed = fixture.split("BEGIN;", 1)[1].rsplit("COMMIT;", 1)[0]
+    with engine.begin() as connection:
+        connection.connection.driver_connection.execute(seed, prepare=False)
+
+
+def test_electricity_peer_comparison_round_trip(live):
+    client, engine = live
+    login(client, "admin")
+    seed_utility_handoff(engine)
+
+    legacy = electricity_handoff()
+    peers = legacy["peer_comparison"] | FULL_PEER_FIELDS
+    unavailable = peers | {
+        "peer_count": 2, "median_expected_consumption": None, "deviation_pct": None,
+        "upper_deviation_threshold_pct": None, "above_threshold_months_last_3": 0,
+        "comparable_months_last_3": 1, "status": "unavailable", "reason_code": "insufficient_peers",
+    }
+    zero_reference = unavailable | {
+        "peer_count": 8, "median_expected_consumption": "0.000000", "reason_code": "nonpositive_peer_reference",
+    }
+    path = "offices/pilot-184635/analytics"
+    query = {"resource": "electricity", "start": "2025-06-01", "end": "2025-07-01"}
+
+    variants = [legacy["peer_comparison"], peers, unavailable, zero_reference, None]
+    for day, variant in enumerate(variants, start=26):
+        # The original June file is imported verbatim. Revisions use independent model versions.
+        payload = legacy if day == 26 else legacy | {
+            "peer_comparison": variant, "model_version": f"peer-contract-test-{day}",
+            "calculated_at": f"2026-11-{day}T16:00:00Z",
+        }
+        result = AnalyticsImport.model_validate(payload)
+        with engine.begin() as connection:
+            assert import_result(connection, result)
+            assert not import_result(connection, result)
+        card = request(client, "GET", path, params=query)
+        assert card["analysis_status"] == "within_expected"
+        assert card["expected_consumption"] == "3354.119100"
+        assert card["deviation_pct"] == "0.59"
+        assert card["peer_comparison"] == variant
+
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == len(variants)
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"unit": "m3"}, "Peer unit must match"),
+        ({"peer_count": -1}, "peer_count"),
+        ({"peer_count": "8"}, "peer_count"),
+        ({"deviation_pct": 65.87}, "deviation_pct"),
+        ({"comparable_months_last_3": 4}, "comparable_months_last_3"),
+        ({"comparable_months_last_3": 1}, "cannot outnumber comparable"),
+        ({"above_threshold_months_last_3": 1}, "at least two exceedance months"),
+        ({"reason_code": "insufficient_peers"}, "An available peer comparison"),
+        ({"status": "unavailable"}, "requires a reason_code"),
+        ({"status": "unsupported"}, "status"),
+        ({"deviation_pct": "10"}, "Peer status does not match"),
+        ({"status": "within_peer_limit"}, "Peer status does not match"),
+        ({"status": "above_peers", "deviation_pct": "54.83", "above_threshold_months_last_3": 1},
+         "Peer status does not match"),
+    ],
+)
+def test_electricity_peer_contract_rejects_invalid_values(changes, error):
+    payload = electricity_handoff()
+    payload["peer_comparison"].update(FULL_PEER_FIELDS | changes)
+    with pytest.raises(ValueError, match=error):
+        AnalyticsImport.model_validate(payload)
+
+
+def test_electricity_peer_contract_preserves_unavailable_own_history_rule():
+    payload = electricity_handoff()
+    payload["peer_comparison"].update(FULL_PEER_FIELDS)
+    payload.update(
+        analysis_status="insufficient_data", status_reasons=["incomplete_history"],
+        expected_consumption=None, expected_consumption_lower=None, expected_consumption_upper=None,
+        deviation_consumption=None, deviation_pct=None,
+    )
+    with pytest.raises(ValueError, match="Unavailable comparison fields must be null"):
+        AnalyticsImport.model_validate(payload)
+
+
+def test_peer_deviation_equal_to_threshold_is_within_limit():
+    payload = electricity_handoff()
+    peers = payload["peer_comparison"] | FULL_PEER_FIELDS | {
+        "status": "within_peer_limit", "deviation_pct": "54.83",
+    }
+    result = AnalyticsImport.model_validate(payload | {"peer_comparison": peers})
+    assert result.model_dump(mode="json")["peer_comparison"] == peers
+
+
+def test_water_usage_indicators_acceptance_files(live, monkeypatch, capsys):
+    client, engine = live
+    login(client, "admin")
+    seed_utility_handoff(engine)
+
+    def import_file(name):
+        monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(HANDOFF_DIR / name)])
+        cli.main()
+        return capsys.readouterr().out.strip()
+
+    path = "offices/pilot-184635/analytics"
+    june = {"resource": "water", "start": "2025-06-01", "end": "2025-07-01"}
+    july = {"resource": "water", "start": "2025-07-01", "end": "2025-08-01"}
+
+    assert import_file("water-2025-06.json") == "imported"
+    before = request(client, "GET", path, params=june)
+    assert before["usage_indicators"] is None
+
+    assert import_file("water-2025-06.draft.json") == "imported"
+    assert import_file("water-2025-06.draft.json") == "already imported"
+    assert import_file("water-2025-06.json") == "already imported"
+    assert request(client, "GET", path, params=june) == before | {
+        "usage_indicators": {"visitors": 3026, "liters_per_visitor": "5.5258"},
+    }
+
+    assert import_file("water-2025-07.draft.json") == "imported"
+    assert import_file("water-2025-07.draft.json") == "already imported"
+    card = request(client, "GET", path, params=july)
+    assert card["analysis_status"] == "review_required"
+    assert card["usage_indicators"] == {"visitors": 4155, "liters_per_visitor": "5.3236"}
+
+    payload = json.loads((HANDOFF_DIR / "water-2025-06.draft.json").read_text(encoding="utf-8"))
+    result = AnalyticsImport.model_validate(payload | {
+        "usage_indicators": {"visitors": 3027, "liters_per_visitor": "5.5240"},
+    })
+    with engine.begin() as connection:
+        with pytest.raises(ValueError, match="A different result already exists"):
+            import_result(connection, result)
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 2
+
+
+def test_usage_indicators_require_water_and_visitors_for_a_ratio():
+    payload = electricity_handoff() | {"usage_indicators": {"visitors": 8, "liters_per_visitor": "2.3"}}
+    with pytest.raises(ValueError, match="only available for water"):
+        AnalyticsImport.model_validate(payload)
+    payload = json.loads((HANDOFF_DIR / "water-2025-06.draft.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="must be null when there are no visitors"):
+        AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": "2.3"}})
+    result = AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": None}})
+    assert result.usage_indicators.liters_per_visitor is None

@@ -1,0 +1,26 @@
+{
+  "office_id": "pilot-184635",
+  "resource": "water",
+  "unit": "m3",
+  "timezone": "Europe/Moscow",
+  "period_start": "2025-06-01",
+  "period_end_exclusive": "2025-07-01",
+  "actual_consumption": "16.721000",
+  "expected_consumption": "16.422245",
+  "expected_consumption_lower": "14.503834",
+  "expected_consumption_upper": "18.347891",
+  "deviation_consumption": "0.298755",
+  "deviation_pct": "1.82",
+  "data_status": "complete",
+  "analysis_status": "within_expected",
+  "status_reasons": [],
+  "hypotheses": [],
+  "model_type": "basic",
+  "model_version": "expanded-utilities-card-v1",
+  "input_version": "649b2469fbf9eb9253f0c1093c859ea9ba7eb83d48dc657f984e973fbe6b3029",
+  "calculated_at": "2026-11-26T15:30:49.884736+00:00",
+  "usage_indicators": {
+    "visitors": 3026,
+    "liters_per_visitor": "5.5258"
+  }
+}

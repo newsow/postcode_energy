@@ -1,0 +1,21 @@
+{
+  "model_type": "basic",
+  "approach": "linear_placement",
+  "balance_temperature_c": 18,
+  "coefficients": {
+    "detached": 0.00010612374069922952,
+    "embedded": 7.325769345428809e-05
+  },
+  "upper_offset_gcal": 0.4435377338510076,
+  "lower_offset_gcal": -2.230087516438113,
+  "held_out_offices": [
+    "pilot-183038",
+    "pilot-354200",
+    "pilot-422370",
+    "pilot-633520",
+    "pilot-678030",
+    "pilot-690106"
+  ],
+  "training_export_sha256": "5c77ec1eeee7eddfa87bba0038504926edb9cb9fc7274a77ab9bc6e6c513979f",
+  "model_version": "pilot-heat-placement-v1-8634536c6a6f"
+}

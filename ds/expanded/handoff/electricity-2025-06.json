@@ -1,0 +1,29 @@
+{
+  "office_id": "pilot-184635",
+  "resource": "electricity",
+  "unit": "kWh",
+  "timezone": "Europe/Moscow",
+  "period_start": "2025-06-01",
+  "period_end_exclusive": "2025-07-01",
+  "actual_consumption": "3373.992700",
+  "expected_consumption": "3354.119100",
+  "expected_consumption_lower": "3126.498189",
+  "expected_consumption_upper": "3604.488099",
+  "deviation_consumption": "19.873600",
+  "deviation_pct": "0.59",
+  "data_status": "complete",
+  "analysis_status": "within_expected",
+  "status_reasons": [],
+  "hypotheses": [],
+  "model_type": "basic",
+  "model_version": "expanded-utilities-card-v1",
+  "input_version": "1e8ddfa1246906907602a1648121691550050516b6f797931082daba66a1da9d",
+  "calculated_at": "2026-11-26T15:30:49.884736+00:00",
+  "peer_comparison": {
+    "unit": "kWh",
+    "median_expected_consumption": "2034.143753",
+    "peer_count": 8,
+    "deviation_pct": "65.87",
+    "status": "persistently_above_peers"
+  }
+}
