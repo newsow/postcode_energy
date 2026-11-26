@@ -1,0 +1,16 @@
+{
+  "snapshot_date": "2026-11-26",
+  "office_count": 120,
+  "selection_seed": 20261126,
+  "historical_days_checked": 87720,
+  "official_directory": {
+    "source_page": "https://info.pochta.ru/support/database/ops",
+    "archive_url": "https://www.pochta.ru/assets/P_Indx_7647760d12.zip",
+    "dbf_file": "PIndx21.dbf",
+    "archive_sha256": "e52972dc2d56fa37b86727f64438ef6ce7a533e4f31ed015b4675a8023199139"
+  },
+  "office_cards": "https://postcalc.ru/offices",
+  "weather_model": "ERA5-Land",
+  "weather_attribution": "Weather data by Open-Meteo.com, ERA5-Land reanalysis (ECMWF/Copernicus).",
+  "weather_terms": "https://open-meteo.com/en/terms"
+}

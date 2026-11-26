@@ -1,0 +1,1888 @@
+{
+  "office_types": [
+    {
+      "id": "pilot-customer-office",
+      "name": "Почтовое отделение"
+    }
+  ],
+  "resources": [
+    {
+      "id": "heat",
+      "name": "Тепло",
+      "unit": "Gcal"
+    },
+    {
+      "id": "electricity",
+      "name": "Электричество",
+      "unit": "kWh"
+    },
+    {
+      "id": "water",
+      "name": "Вода",
+      "unit": "m3"
+    }
+  ],
+  "regions": [
+    {
+      "id": "pilot-region-northwest",
+      "name": "Мурманская область"
+    },
+    {
+      "id": "pilot-region-primorye",
+      "name": "Приморский край"
+    },
+    {
+      "id": "pilot-region-south",
+      "name": "Краснодарский край"
+    },
+    {
+      "id": "pilot-region-volga",
+      "name": "Татарстан республика"
+    },
+    {
+      "id": "pilot-region-western_siberia",
+      "name": "Новосибирская область"
+    },
+    {
+      "id": "pilot-region-yakutia",
+      "name": "Саха (Якутия) республика"
+    }
+  ],
+  "offices": [
+    {
+      "postal_code": "183035",
+      "name": "Мурманск 35",
+      "address": "Мурманская область, г Мурманск, Александра Невского ул, 87",
+      "timezone": "Europe/Moscow",
+      "latitude": 69.008192,
+      "longitude": 33.092363,
+      "weather_series_id": "era5land-183035-2024-2025",
+      "id": "pilot-183035",
+      "region_id": "pilot-region-northwest",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 196,
+      "placement_type": "embedded",
+      "heated_area_m2": 154,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "183038",
+      "name": "Мурманск 38",
+      "address": "Мурманская область, г Мурманск, Ленина пр-кт, 82А",
+      "timezone": "Europe/Moscow",
+      "latitude": 68.971511,
+      "longitude": 33.078691,
+      "weather_series_id": "era5land-183038-2024-2025",
+      "id": "pilot-183038",
+      "region_id": "pilot-region-northwest",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 225,
+      "placement_type": "detached",
+      "heated_area_m2": 183,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "184230",
+      "name": "Полярные Зори",
+      "address": "Мурманская область, г Полярные Зори, Сивко ул, 1",
+      "timezone": "Europe/Moscow",
+      "latitude": 67.365726,
+      "longitude": 32.502574,
+      "weather_series_id": "era5land-184230-2024-2025",
+      "id": "pilot-184230",
+      "region_id": "pilot-region-northwest",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 230,
+      "placement_type": "embedded",
+      "heated_area_m2": 198,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "184355",
+      "name": "Мурмаши",
+      "address": "Мурманская область, Кольский район, пгт Мурмаши, Цесарского ул, 9",
+      "timezone": "Europe/Moscow",
+      "latitude": 68.815274,
+      "longitude": 32.826192,
+      "weather_series_id": "era5land-184355-2024-2025",
+      "id": "pilot-184355",
+      "region_id": "pilot-region-northwest",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 223,
+      "placement_type": "embedded",
+      "heated_area_m2": 186,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "354000",
+      "name": "Сочи",
+      "address": "Краснодарский край, г Сочи, Воровского ул, 1/2",
+      "timezone": "Europe/Moscow",
+      "latitude": 43.585805,
+      "longitude": 39.718633,
+      "weather_series_id": "era5land-354000-2024-2025",
+      "id": "pilot-354000",
+      "region_id": "pilot-region-south",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 155,
+      "placement_type": "embedded",
+      "heated_area_m2": 136,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "354200",
+      "name": "Сочи",
+      "address": "Краснодарский край, г Сочи, Победы ул, 83",
+      "timezone": "Europe/Moscow",
+      "latitude": 43.912317,
+      "longitude": 39.327228,
+      "weather_series_id": "era5land-354200-2024-2025",
+      "id": "pilot-354200",
+      "region_id": "pilot-region-south",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 282,
+      "placement_type": "detached",
+      "heated_area_m2": 251,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "354208",
+      "name": "Сочи 208",
+      "address": "Краснодарский край, г Сочи, Таллинский пер, 2В",
+      "timezone": "Europe/Moscow",
+      "latitude": 43.700347,
+      "longitude": 39.587802,
+      "weather_series_id": "era5land-354208-2024-2025",
+      "id": "pilot-354208",
+      "region_id": "pilot-region-south",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 223,
+      "placement_type": "embedded",
+      "heated_area_m2": null,
+      "heated_area_source": null
+    },
+    {
+      "postal_code": "420021",
+      "name": "Казань 21",
+      "address": "Татарстан республика, г Казань, Татарстан ул, 11",
+      "timezone": "Europe/Moscow",
+      "latitude": 55.778998,
+      "longitude": 49.111948,
+      "weather_series_id": "era5land-420021-2024-2025",
+      "id": "pilot-420021",
+      "region_id": "pilot-region-volga",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 276,
+      "placement_type": "detached",
+      "heated_area_m2": 227,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "420111",
+      "name": "Казань 111",
+      "address": "Татарстан республика, г Казань, Кремлевская ул, 8",
+      "timezone": "Europe/Moscow",
+      "latitude": 55.793318,
+      "longitude": 49.115954,
+      "weather_series_id": "era5land-420111-2024-2025",
+      "id": "pilot-420111",
+      "region_id": "pilot-region-volga",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 280,
+      "placement_type": "embedded",
+      "heated_area_m2": 243,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "422370",
+      "name": "Тетюши",
+      "address": "Татарстан республика, Тетюшский район, г Тетюши, Свободы ул, 49",
+      "timezone": "Europe/Moscow",
+      "latitude": 54.927941,
+      "longitude": 48.833676,
+      "weather_series_id": "era5land-422370-2024-2025",
+      "id": "pilot-422370",
+      "region_id": "pilot-region-volga",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 286,
+      "placement_type": "detached",
+      "heated_area_m2": 262,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "422540",
+      "name": "Зеленодольск",
+      "address": "Татарстан республика, Зеленодольский район, г Зеленодольск, Карла Маркса ул, 53а",
+      "timezone": "Europe/Moscow",
+      "latitude": 55.849741,
+      "longitude": 48.510795,
+      "weather_series_id": "era5land-422540-2024-2025",
+      "id": "pilot-422540",
+      "region_id": "pilot-region-volga",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 160,
+      "placement_type": "embedded",
+      "heated_area_m2": 142,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "630099",
+      "name": "Новосибирск 99",
+      "address": "Новосибирская область, г Новосибирск, Советская ул, 33",
+      "timezone": "Asia/Novosibirsk",
+      "latitude": 55.029239,
+      "longitude": 82.916225,
+      "weather_series_id": "era5land-630099-2024-2025",
+      "id": "pilot-630099",
+      "region_id": "pilot-region-western_siberia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 224,
+      "placement_type": "embedded",
+      "heated_area_m2": 189,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "633010",
+      "name": "Бердск 10",
+      "address": "Новосибирская область, г Бердск, Ленина ул, 67",
+      "timezone": "Asia/Novosibirsk",
+      "latitude": 54.760251,
+      "longitude": 83.105554,
+      "weather_series_id": "era5land-633010-2024-2025",
+      "id": "pilot-633010",
+      "region_id": "pilot-region-western_siberia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 205,
+      "placement_type": "detached",
+      "heated_area_m2": 196,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "633520",
+      "name": "Черепаново",
+      "address": "Новосибирская область, Черепановский район, г Черепаново, Пролетарская ул, 66а",
+      "timezone": "Asia/Novosibirsk",
+      "latitude": 54.228338,
+      "longitude": 83.374339,
+      "weather_series_id": "era5land-633520-2024-2025",
+      "id": "pilot-633520",
+      "region_id": "pilot-region-western_siberia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 131,
+      "placement_type": "embedded",
+      "heated_area_m2": 104,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "677000",
+      "name": "Якутск",
+      "address": "Саха (Якутия) республика, г Якутск, Дзержинского ул, 4",
+      "timezone": "Asia/Yakutsk",
+      "latitude": 62.034048,
+      "longitude": 129.744548,
+      "weather_series_id": "era5land-677000-2024-2025",
+      "id": "pilot-677000",
+      "region_id": "pilot-region-yakutia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 155,
+      "placement_type": "detached",
+      "heated_area_m2": 147,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "678030",
+      "name": "Бердигестях",
+      "address": "Саха (Якутия) республика, Горный район, с Бердигестях, Ленина ул, 7",
+      "timezone": "Asia/Yakutsk",
+      "latitude": 62.097332,
+      "longitude": 126.695073,
+      "weather_series_id": "era5land-678030-2024-2025",
+      "id": "pilot-678030",
+      "region_id": "pilot-region-yakutia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 94,
+      "placement_type": "detached",
+      "heated_area_m2": 87,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "678380",
+      "name": "Намцы",
+      "address": "Саха (Якутия) республика, Намский район, с Намцы, Ленина ул, 4",
+      "timezone": "Asia/Yakutsk",
+      "latitude": 62.717731,
+      "longitude": 129.661076,
+      "weather_series_id": "era5land-678380-2024-2025",
+      "id": "pilot-678380",
+      "region_id": "pilot-region-yakutia",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 144,
+      "placement_type": "detached",
+      "heated_area_m2": 132,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "690091",
+      "name": "Владивосток 91",
+      "address": "Приморский край, г Владивосток, Светланская ул, 41",
+      "timezone": "Asia/Vladivostok",
+      "latitude": 43.115022,
+      "longitude": 131.890174,
+      "weather_series_id": "era5land-690091-2024-2025",
+      "id": "pilot-690091",
+      "region_id": "pilot-region-primorye",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 174,
+      "placement_type": "detached",
+      "heated_area_m2": 156,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "690106",
+      "name": "Владивосток 106",
+      "address": "Приморский край, г Владивосток, Партизанский пр-кт, 19",
+      "timezone": "Asia/Vladivostok",
+      "latitude": 43.127578,
+      "longitude": 131.89984,
+      "weather_series_id": "era5land-690106-2024-2025",
+      "id": "pilot-690106",
+      "region_id": "pilot-region-primorye",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 121,
+      "placement_type": "detached",
+      "heated_area_m2": 114,
+      "heated_area_source": "synthetic"
+    },
+    {
+      "postal_code": "692760",
+      "name": "Артем 10",
+      "address": "Приморский край, г Артем, Интернациональная ул, 47",
+      "timezone": "Asia/Vladivostok",
+      "latitude": 43.364983,
+      "longitude": 132.191316,
+      "weather_series_id": "era5land-692760-2024-2025",
+      "id": "pilot-692760",
+      "region_id": "pilot-region-primorye",
+      "office_type_id": "pilot-customer-office",
+      "area_m2": 287,
+      "placement_type": "detached",
+      "heated_area_m2": 231,
+      "heated_area_source": "synthetic"
+    }
+  ],
+  "office_resources": [
+    {
+      "id": "pilot-183035-heat",
+      "office_id": "pilot-183035",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-183035-electricity",
+      "office_id": "pilot-183035",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-183035-water",
+      "office_id": "pilot-183035",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-183038-heat",
+      "office_id": "pilot-183038",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-183038-electricity",
+      "office_id": "pilot-183038",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-183038-water",
+      "office_id": "pilot-183038",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-184230-heat",
+      "office_id": "pilot-184230",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-184230-electricity",
+      "office_id": "pilot-184230",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-184230-water",
+      "office_id": "pilot-184230",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-184355-heat",
+      "office_id": "pilot-184355",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-184355-electricity",
+      "office_id": "pilot-184355",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-184355-water",
+      "office_id": "pilot-184355",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-354000-heat",
+      "office_id": "pilot-354000",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-354000-electricity",
+      "office_id": "pilot-354000",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-354000-water",
+      "office_id": "pilot-354000",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-354200-heat",
+      "office_id": "pilot-354200",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-354200-electricity",
+      "office_id": "pilot-354200",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-354200-water",
+      "office_id": "pilot-354200",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-354208-electricity",
+      "office_id": "pilot-354208",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-354208-water",
+      "office_id": "pilot-354208",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-420021-heat",
+      "office_id": "pilot-420021",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-420021-electricity",
+      "office_id": "pilot-420021",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-420021-water",
+      "office_id": "pilot-420021",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-420111-heat",
+      "office_id": "pilot-420111",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-420111-electricity",
+      "office_id": "pilot-420111",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-420111-water",
+      "office_id": "pilot-420111",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-422370-heat",
+      "office_id": "pilot-422370",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-422370-electricity",
+      "office_id": "pilot-422370",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-422370-water",
+      "office_id": "pilot-422370",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-422540-heat",
+      "office_id": "pilot-422540",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-422540-electricity",
+      "office_id": "pilot-422540",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-422540-water",
+      "office_id": "pilot-422540",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-630099-heat",
+      "office_id": "pilot-630099",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-630099-electricity",
+      "office_id": "pilot-630099",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-630099-water",
+      "office_id": "pilot-630099",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-633010-heat",
+      "office_id": "pilot-633010",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-633010-electricity",
+      "office_id": "pilot-633010",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-633010-water",
+      "office_id": "pilot-633010",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-633520-heat",
+      "office_id": "pilot-633520",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-633520-electricity",
+      "office_id": "pilot-633520",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-633520-water",
+      "office_id": "pilot-633520",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-677000-heat",
+      "office_id": "pilot-677000",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-677000-electricity",
+      "office_id": "pilot-677000",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-677000-water",
+      "office_id": "pilot-677000",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-678030-heat",
+      "office_id": "pilot-678030",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-678030-electricity",
+      "office_id": "pilot-678030",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-678030-water",
+      "office_id": "pilot-678030",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-678380-heat",
+      "office_id": "pilot-678380",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-678380-electricity",
+      "office_id": "pilot-678380",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-678380-water",
+      "office_id": "pilot-678380",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-690091-heat",
+      "office_id": "pilot-690091",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-690091-electricity",
+      "office_id": "pilot-690091",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-690091-water",
+      "office_id": "pilot-690091",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-690106-heat",
+      "office_id": "pilot-690106",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-690106-electricity",
+      "office_id": "pilot-690106",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-690106-water",
+      "office_id": "pilot-690106",
+      "resource_id": "water"
+    },
+    {
+      "id": "pilot-692760-heat",
+      "office_id": "pilot-692760",
+      "resource_id": "heat"
+    },
+    {
+      "id": "pilot-692760-electricity",
+      "office_id": "pilot-692760",
+      "resource_id": "electricity"
+    },
+    {
+      "id": "pilot-692760-water",
+      "office_id": "pilot-692760",
+      "resource_id": "water"
+    }
+  ],
+  "tariffs": [
+    {
+      "id": "pilot-183035-heat-tariff",
+      "contract_id": "pilot-183035-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-183035-electricity-tariff",
+      "contract_id": "pilot-183035-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-183035-water-tariff",
+      "contract_id": "pilot-183035-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-183038-heat-tariff",
+      "contract_id": "pilot-183038-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-183038-electricity-tariff",
+      "contract_id": "pilot-183038-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-183038-water-tariff",
+      "contract_id": "pilot-183038-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-184230-heat-tariff",
+      "contract_id": "pilot-184230-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-184230-electricity-tariff",
+      "contract_id": "pilot-184230-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-184230-water-tariff",
+      "contract_id": "pilot-184230-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-184355-heat-tariff",
+      "contract_id": "pilot-184355-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-184355-electricity-tariff",
+      "contract_id": "pilot-184355-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-184355-water-tariff",
+      "contract_id": "pilot-184355-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-354000-electricity-tariff",
+      "contract_id": "pilot-354000-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-354000-water-tariff",
+      "contract_id": "pilot-354000-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-354200-heat-tariff",
+      "contract_id": "pilot-354200-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-354200-electricity-tariff",
+      "contract_id": "pilot-354200-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-354200-water-tariff",
+      "contract_id": "pilot-354200-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-354208-electricity-tariff",
+      "contract_id": "pilot-354208-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-354208-water-tariff",
+      "contract_id": "pilot-354208-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-420021-heat-tariff",
+      "contract_id": "pilot-420021-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-420021-electricity-tariff",
+      "contract_id": "pilot-420021-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-420021-water-tariff",
+      "contract_id": "pilot-420021-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-420111-heat-tariff",
+      "contract_id": "pilot-420111-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-420111-electricity-tariff",
+      "contract_id": "pilot-420111-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-420111-water-tariff",
+      "contract_id": "pilot-420111-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-422370-heat-tariff",
+      "contract_id": "pilot-422370-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-422370-electricity-tariff",
+      "contract_id": "pilot-422370-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-422370-water-tariff",
+      "contract_id": "pilot-422370-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-422540-heat-tariff",
+      "contract_id": "pilot-422540-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-422540-electricity-tariff",
+      "contract_id": "pilot-422540-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-422540-water-tariff",
+      "contract_id": "pilot-422540-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-630099-heat-tariff",
+      "contract_id": "pilot-630099-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-630099-electricity-tariff",
+      "contract_id": "pilot-630099-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-630099-water-tariff",
+      "contract_id": "pilot-630099-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-633010-heat-tariff",
+      "contract_id": "pilot-633010-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-633010-electricity-tariff",
+      "contract_id": "pilot-633010-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-633010-water-tariff",
+      "contract_id": "pilot-633010-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-633520-heat-tariff",
+      "contract_id": "pilot-633520-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-633520-electricity-tariff",
+      "contract_id": "pilot-633520-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-633520-water-tariff",
+      "contract_id": "pilot-633520-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-677000-heat-tariff",
+      "contract_id": "pilot-677000-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-677000-electricity-tariff",
+      "contract_id": "pilot-677000-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-677000-water-tariff",
+      "contract_id": "pilot-677000-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-678030-heat-tariff",
+      "contract_id": "pilot-678030-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-678030-electricity-tariff",
+      "contract_id": "pilot-678030-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-678030-water-tariff",
+      "contract_id": "pilot-678030-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-678380-heat-tariff",
+      "contract_id": "pilot-678380-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-678380-electricity-tariff",
+      "contract_id": "pilot-678380-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-678380-water-tariff",
+      "contract_id": "pilot-678380-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-690091-heat-tariff",
+      "contract_id": "pilot-690091-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-690091-electricity-tariff",
+      "contract_id": "pilot-690091-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-690091-water-tariff",
+      "contract_id": "pilot-690091-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-690106-heat-tariff",
+      "contract_id": "pilot-690106-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-690106-electricity-tariff",
+      "contract_id": "pilot-690106-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-690106-water-tariff",
+      "contract_id": "pilot-690106-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    },
+    {
+      "id": "pilot-692760-heat-tariff",
+      "contract_id": "pilot-692760-heat-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "3000"
+    },
+    {
+      "id": "pilot-692760-electricity-tariff",
+      "contract_id": "pilot-692760-electricity-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "8"
+    },
+    {
+      "id": "pilot-692760-water-tariff",
+      "contract_id": "pilot-692760-water-contract",
+      "valid_from": "2024-01-01",
+      "rate_rub_per_unit": "65"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "pilot-183035-heat-contract",
+      "office_resource_id": "pilot-183035-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-183035-electricity-contract",
+      "office_resource_id": "pilot-183035-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-183035-water-contract",
+      "office_resource_id": "pilot-183035-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-183038-heat-contract",
+      "office_resource_id": "pilot-183038-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-183038-electricity-contract",
+      "office_resource_id": "pilot-183038-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-183038-water-contract",
+      "office_resource_id": "pilot-183038-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184230-heat-contract",
+      "office_resource_id": "pilot-184230-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184230-electricity-contract",
+      "office_resource_id": "pilot-184230-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184230-water-contract",
+      "office_resource_id": "pilot-184230-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184355-heat-contract",
+      "office_resource_id": "pilot-184355-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184355-electricity-contract",
+      "office_resource_id": "pilot-184355-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-184355-water-contract",
+      "office_resource_id": "pilot-184355-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354000-heat-contract",
+      "office_resource_id": "pilot-354000-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "fixed",
+      "monthly_amount_rub": "60000"
+    },
+    {
+      "id": "pilot-354000-electricity-contract",
+      "office_resource_id": "pilot-354000-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354000-water-contract",
+      "office_resource_id": "pilot-354000-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354200-heat-contract",
+      "office_resource_id": "pilot-354200-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354200-electricity-contract",
+      "office_resource_id": "pilot-354200-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354200-water-contract",
+      "office_resource_id": "pilot-354200-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354208-electricity-contract",
+      "office_resource_id": "pilot-354208-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-354208-water-contract",
+      "office_resource_id": "pilot-354208-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420021-heat-contract",
+      "office_resource_id": "pilot-420021-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420021-electricity-contract",
+      "office_resource_id": "pilot-420021-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420021-water-contract",
+      "office_resource_id": "pilot-420021-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420111-heat-contract",
+      "office_resource_id": "pilot-420111-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420111-electricity-contract",
+      "office_resource_id": "pilot-420111-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-420111-water-contract",
+      "office_resource_id": "pilot-420111-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422370-heat-contract",
+      "office_resource_id": "pilot-422370-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422370-electricity-contract",
+      "office_resource_id": "pilot-422370-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422370-water-contract",
+      "office_resource_id": "pilot-422370-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422540-heat-contract",
+      "office_resource_id": "pilot-422540-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422540-electricity-contract",
+      "office_resource_id": "pilot-422540-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-422540-water-contract",
+      "office_resource_id": "pilot-422540-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-630099-heat-contract",
+      "office_resource_id": "pilot-630099-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-630099-electricity-contract",
+      "office_resource_id": "pilot-630099-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-630099-water-contract",
+      "office_resource_id": "pilot-630099-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633010-heat-contract",
+      "office_resource_id": "pilot-633010-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633010-electricity-contract",
+      "office_resource_id": "pilot-633010-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633010-water-contract",
+      "office_resource_id": "pilot-633010-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633520-heat-contract",
+      "office_resource_id": "pilot-633520-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633520-electricity-contract",
+      "office_resource_id": "pilot-633520-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-633520-water-contract",
+      "office_resource_id": "pilot-633520-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-677000-heat-contract",
+      "office_resource_id": "pilot-677000-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-677000-electricity-contract",
+      "office_resource_id": "pilot-677000-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-677000-water-contract",
+      "office_resource_id": "pilot-677000-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678030-heat-contract",
+      "office_resource_id": "pilot-678030-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678030-electricity-contract",
+      "office_resource_id": "pilot-678030-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678030-water-contract",
+      "office_resource_id": "pilot-678030-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678380-heat-contract",
+      "office_resource_id": "pilot-678380-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678380-electricity-contract",
+      "office_resource_id": "pilot-678380-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-678380-water-contract",
+      "office_resource_id": "pilot-678380-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690091-heat-contract",
+      "office_resource_id": "pilot-690091-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690091-electricity-contract",
+      "office_resource_id": "pilot-690091-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690091-water-contract",
+      "office_resource_id": "pilot-690091-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690106-heat-contract",
+      "office_resource_id": "pilot-690106-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690106-electricity-contract",
+      "office_resource_id": "pilot-690106-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-690106-water-contract",
+      "office_resource_id": "pilot-690106-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-692760-heat-contract",
+      "office_resource_id": "pilot-692760-heat",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-692760-electricity-contract",
+      "office_resource_id": "pilot-692760-electricity",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    },
+    {
+      "id": "pilot-692760-water-contract",
+      "office_resource_id": "pilot-692760-water",
+      "valid_from": "2024-01-01",
+      "payment_type": "metered"
+    }
+  ],
+  "meters": [
+    {
+      "id": "pilot-183035-heat-m1",
+      "office_resource_id": "pilot-183035-heat",
+      "serial_number": "SYN-183035-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-183035-electricity-m1",
+      "office_resource_id": "pilot-183035-electricity",
+      "serial_number": "SYN-183035-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-183035-water-m1",
+      "office_resource_id": "pilot-183035-water",
+      "serial_number": "SYN-183035-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-183038-heat-m1",
+      "office_resource_id": "pilot-183038-heat",
+      "serial_number": "SYN-183038-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-183038-electricity-m1",
+      "office_resource_id": "pilot-183038-electricity",
+      "serial_number": "SYN-183038-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-183038-water-m1",
+      "office_resource_id": "pilot-183038-water",
+      "serial_number": "SYN-183038-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-184230-heat-m1",
+      "office_resource_id": "pilot-184230-heat",
+      "serial_number": "SYN-184230-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-184230-electricity-m1",
+      "office_resource_id": "pilot-184230-electricity",
+      "serial_number": "SYN-184230-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-184230-water-m1",
+      "office_resource_id": "pilot-184230-water",
+      "serial_number": "SYN-184230-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-184355-heat-m1",
+      "office_resource_id": "pilot-184355-heat",
+      "serial_number": "SYN-184355-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-184355-electricity-m1",
+      "office_resource_id": "pilot-184355-electricity",
+      "serial_number": "SYN-184355-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-184355-water-m1",
+      "office_resource_id": "pilot-184355-water",
+      "serial_number": "SYN-184355-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354000-heat-m1",
+      "office_resource_id": "pilot-354000-heat",
+      "serial_number": "SYN-354000-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-354000-electricity-m1",
+      "office_resource_id": "pilot-354000-electricity",
+      "serial_number": "SYN-354000-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354000-water-m1",
+      "office_resource_id": "pilot-354000-water",
+      "serial_number": "SYN-354000-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354200-heat-m1",
+      "office_resource_id": "pilot-354200-heat",
+      "serial_number": "SYN-354200-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-354200-electricity-m1",
+      "office_resource_id": "pilot-354200-electricity",
+      "serial_number": "SYN-354200-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354200-water-m1",
+      "office_resource_id": "pilot-354200-water",
+      "serial_number": "SYN-354200-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354208-electricity-m1",
+      "office_resource_id": "pilot-354208-electricity",
+      "serial_number": "SYN-354208-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-354208-water-m1",
+      "office_resource_id": "pilot-354208-water",
+      "serial_number": "SYN-354208-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-420021-heat-m1",
+      "office_resource_id": "pilot-420021-heat",
+      "serial_number": "SYN-420021-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-420021-electricity-m1",
+      "office_resource_id": "pilot-420021-electricity",
+      "serial_number": "SYN-420021-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-420021-water-m1",
+      "office_resource_id": "pilot-420021-water",
+      "serial_number": "SYN-420021-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-420111-heat-m1",
+      "office_resource_id": "pilot-420111-heat",
+      "serial_number": "SYN-420111-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-420111-electricity-m1",
+      "office_resource_id": "pilot-420111-electricity",
+      "serial_number": "SYN-420111-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-420111-water-m1",
+      "office_resource_id": "pilot-420111-water",
+      "serial_number": "SYN-420111-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-422370-heat-m1",
+      "office_resource_id": "pilot-422370-heat",
+      "serial_number": "SYN-422370-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-422370-electricity-m1",
+      "office_resource_id": "pilot-422370-electricity",
+      "serial_number": "SYN-422370-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-422370-water-m1",
+      "office_resource_id": "pilot-422370-water",
+      "serial_number": "SYN-422370-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-422540-heat-m1",
+      "office_resource_id": "pilot-422540-heat",
+      "serial_number": "SYN-422540-heat-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "building",
+      "include_in_total": false,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-422540-electricity-m1",
+      "office_resource_id": "pilot-422540-electricity",
+      "serial_number": "SYN-422540-electricity-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-422540-water-m1",
+      "office_resource_id": "pilot-422540-water",
+      "serial_number": "SYN-422540-water-1",
+      "active_from": "2024-01-01T00:00:00+03:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-630099-heat-m1",
+      "office_resource_id": "pilot-630099-heat",
+      "serial_number": "SYN-630099-heat-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating_and_dhw"
+    },
+    {
+      "id": "pilot-630099-electricity-m1",
+      "office_resource_id": "pilot-630099-electricity",
+      "serial_number": "SYN-630099-electricity-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-630099-water-m1",
+      "office_resource_id": "pilot-630099-water",
+      "serial_number": "SYN-630099-water-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-633010-heat-m1",
+      "office_resource_id": "pilot-633010-heat",
+      "serial_number": "SYN-633010-heat-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-633010-electricity-m1",
+      "office_resource_id": "pilot-633010-electricity",
+      "serial_number": "SYN-633010-electricity-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-633010-water-m1",
+      "office_resource_id": "pilot-633010-water",
+      "serial_number": "SYN-633010-water-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-633520-heat-m1",
+      "office_resource_id": "pilot-633520-heat",
+      "serial_number": "SYN-633520-heat-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-633520-electricity-m1",
+      "office_resource_id": "pilot-633520-electricity",
+      "serial_number": "SYN-633520-electricity-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-633520-water-m1",
+      "office_resource_id": "pilot-633520-water",
+      "serial_number": "SYN-633520-water-1",
+      "active_from": "2024-01-01T00:00:00+07:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-677000-heat-m1",
+      "office_resource_id": "pilot-677000-heat",
+      "serial_number": "SYN-677000-heat-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-677000-electricity-m1",
+      "office_resource_id": "pilot-677000-electricity",
+      "serial_number": "SYN-677000-electricity-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-677000-water-m1",
+      "office_resource_id": "pilot-677000-water",
+      "serial_number": "SYN-677000-water-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-678030-heat-m1",
+      "office_resource_id": "pilot-678030-heat",
+      "serial_number": "SYN-678030-heat-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-678030-electricity-m1",
+      "office_resource_id": "pilot-678030-electricity",
+      "serial_number": "SYN-678030-electricity-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-678030-water-m1",
+      "office_resource_id": "pilot-678030-water",
+      "serial_number": "SYN-678030-water-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-678380-heat-m1",
+      "office_resource_id": "pilot-678380-heat",
+      "serial_number": "SYN-678380-heat-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-678380-electricity-m1",
+      "office_resource_id": "pilot-678380-electricity",
+      "serial_number": "SYN-678380-electricity-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-678380-water-m1",
+      "office_resource_id": "pilot-678380-water",
+      "serial_number": "SYN-678380-water-1",
+      "active_from": "2024-01-01T00:00:00+09:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-690091-heat-m1",
+      "office_resource_id": "pilot-690091-heat",
+      "serial_number": "SYN-690091-heat-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-690091-electricity-m1",
+      "office_resource_id": "pilot-690091-electricity",
+      "serial_number": "SYN-690091-electricity-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-690091-water-m1",
+      "office_resource_id": "pilot-690091-water",
+      "serial_number": "SYN-690091-water-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-690106-heat-m1",
+      "office_resource_id": "pilot-690106-heat",
+      "serial_number": "SYN-690106-heat-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating"
+    },
+    {
+      "id": "pilot-690106-electricity-m1",
+      "office_resource_id": "pilot-690106-electricity",
+      "serial_number": "SYN-690106-electricity-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-690106-water-m1",
+      "office_resource_id": "pilot-690106-water",
+      "serial_number": "SYN-690106-water-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-692760-heat-m1",
+      "office_resource_id": "pilot-692760-heat",
+      "serial_number": "SYN-692760-heat-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating",
+      "active_to": "2025-01-01T00:00:00+10:00"
+    },
+    {
+      "id": "pilot-692760-heat-m2",
+      "office_resource_id": "pilot-692760-heat",
+      "serial_number": "SYN-692760-heat-2",
+      "active_from": "2025-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true,
+      "heat_load_type": "heating",
+      "replaces_meter_id": "pilot-692760-heat-m1"
+    },
+    {
+      "id": "pilot-692760-electricity-m1",
+      "office_resource_id": "pilot-692760-electricity",
+      "serial_number": "SYN-692760-electricity-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    },
+    {
+      "id": "pilot-692760-water-m1",
+      "office_resource_id": "pilot-692760-water",
+      "serial_number": "SYN-692760-water-1",
+      "active_from": "2024-01-01T00:00:00+10:00",
+      "measurement_scope": "office",
+      "include_in_total": true
+    }
+  ],
+  "meter_resets": [
+    {
+      "meter_id": "pilot-633010-heat-m1",
+      "reset_at": "2025-02-15T00:00:00+07:00",
+      "reason": "Синтетический сброс"
+    }
+  ]
+}
