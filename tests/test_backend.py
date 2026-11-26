@@ -383,3 +383,76 @@ def test_insufficient_data_requires_a_reason_and_null_comparison_fields():
         AnalyticsImport.model_validate(payload | {"expected_consumption": "20"})
     with pytest.raises(ValueError, match="must be null"):
         AnalyticsImport.model_validate(payload | {"actual_consumption": "26.8"})
+
+
+def analytics_unavailable(reason, *, resource="heat", unit="Gcal"):
+    return AnalyticsImport.model_validate({
+        "office_id": "demo-145", "resource": resource, "timezone": "Europe/Moscow", "unit": unit,
+        "period_start": "2025-01-01", "period_end_exclusive": "2025-02-01",
+        "analysis_status": "insufficient_data", "status_reasons": [reason],
+        "model_type": "basic", "model_version": "pilot-test", "calculated_at": "2026-11-26T08:00:00Z",
+    })
+
+
+@pytest.mark.parametrize("reason", ["no_exact_interval", "incomplete_weather"])
+def test_replay_of_versionless_result_does_not_refresh_card(live, reason):
+    client, engine = live
+    login(client, "admin")
+    request(client, "DELETE", "readings/heat-145-feb", 204, params={"reason": "Скрыть конечное показание"})
+    path = "offices/demo-145/analytics"
+    params = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    result = analytics_unavailable(reason)
+    with engine.begin() as connection:
+        assert import_result(connection, result)
+        assert not import_result(connection, result)
+    card = request(client, "GET", path, params=params)
+    assert card["freshness_status"] == "current"
+
+    request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": FEB, "value": "126.8",
+    })
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    assert request(client, "GET", path, params=params)["freshness_status"] == "stale"
+    with engine.begin() as connection:
+        if reason == "no_exact_interval":
+            with pytest.raises(ValueError, match="an exact office interval is now available"):
+                import_result(connection, result)
+        else:
+            assert not import_result(connection, result)
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 1
+
+    stale = request(client, "GET", path, params=params)
+    assert stale["freshness_status"] == "stale"
+    assert stale["input_version"] == card["input_version"]
+    assert stale["status_reasons"] == [reason]
+
+
+def test_resource_absence_uses_registry_without_importing_results(live, tmp_path, monkeypatch, capsys):
+    client, engine = live
+    login(client, "admin")
+    path = "offices/demo-145/analytics"
+    params = {"resource": "water", "start": "2025-01-01", "end": "2025-02-01"}
+    absent = request(client, "GET", path, params=params)
+    assert absent["analysis_status"] == absent["data_status"] == "not_applicable"
+    assert absent["status_reasons"] == ["resource_absent"]
+    assert absent["unit"] == "m3" and absent["timezone"] == "Europe/Moscow"
+    for field in ("actual_consumption", "expected_consumption", "input_version", "calculated_at", "freshness_status"):
+        assert absent[field] is None
+    request(client, "GET", path, 404, params=params | {"resource": "unknown"})
+    request(client, "GET", path, 404, params=params | {"resource": "heat"})
+
+    result = analytics_unavailable("resource_absent", resource="water", unit="m3")
+    result_file = tmp_path / "resource-absent.json"
+    result_file.write_text(result.model_dump_json(), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(result_file)])
+    cli.main()
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == ["resource absent; no result stored"] * 2
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 0
+
+    request(client, "POST", "office-resources", 201, json={"office_id": "demo-145", "resource_id": "water"})
+    request(client, "GET", path, 404, params=params)
+    with engine.begin() as connection:
+        with pytest.raises(ValueError, match="does not apply to a connected resource"):
+            import_result(connection, result)
