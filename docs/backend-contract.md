@@ -1,6 +1,6 @@
 # Контракты первого этапа
 
-Черновик для согласования. Илья проверяет модель учёта и права, Егор — HTTP и состояния данных, Эмиль — пакетный вход. Контрольный пример основан на разделах 7.3 и 8 файла `context.md`.
+Контракт рабочего API и пакетного обмена для первого прогона. Контрольный пример основан на разделах 7.3 и 8 файла `context.md`.
 
 ## HTTP
 
@@ -70,12 +70,63 @@
   "provenance": "measured",
   "weather_series_id": null,
   "office_features": {
-    "heated_area_m2": "145.000000",
+    "heated_area_m2": "250.000000",
     "heated_area_source": "synthetic",
     "placement_type": "detached",
     "latitude": null,
     "longitude": null
   },
-  "input_version": "ed0b2f79ce90fc1e841329044a549adf345a4e720e8c651756db251b53a6c0e2"
+  "input_version": "b69c956e75e56b005c197ffc1cf6a23e4a2b6239acf678c09e7c95156ca386a3"
+}
+```
+
+
+## Приём результата DS и аналитика карточки
+
+Перед первым прогоном примените миграции и повторите `seed-demo`. Команда обновляет отапливаемую площадь `demo-145` до 250 м², если в базе осталось исходное синтетическое значение 145 м². Отправьте Эмилю свежую выгрузку. Изменение площади меняет `input_version`.
+
+```sh
+docker compose exec -T api python -m app.cli import-ds - < result.json
+```
+
+На входе один JSON-объект. Используйте локальные даты `period_start` и `period_end_exclusive`. Версия входа, единица и фактический расход должны совпадать с одной актуальной строкой экспорта по этому периоду и отделению. Ключ импорта состоит из отделения, ресурса, периода, версии входа, типа и версии модели. Повтор того же расчёта возвращает `already imported`. Для нового содержания укажите новую версию модели.
+
+Ответ карточки доступен по `GET /api/v1/offices/demo-145/analytics?resource=heat&start=2025-01-01&end=2025-02-01` с обычным bearer-токеном. API отдаёт последний актуальный результат для точного периода. После изменения исходных данных сохранённая версия доступна со статусом `freshness_status: stale` до загрузки свежего расчёта. При отсутствии результата API возвращает 404. Начисление за тот же период читается через `/consumption`.
+
+Пример результата для первого прогона. `calculated_at` указывает фактическое время расчёта DS.
+
+```json
+{
+  "office_id": "demo-145",
+  "resource": "heat",
+  "unit": "Gcal",
+  "timezone": "Europe/Moscow",
+  "period_start": "2025-01-01",
+  "period_end_exclusive": "2025-02-01",
+  "actual_consumption": "26.800000",
+  "expected_consumption": "20.0",
+  "expected_consumption_lower": "16.5",
+  "expected_consumption_upper": "23.5",
+  "deviation_consumption": "6.8",
+  "deviation_pct": "34.0",
+  "analysis_status": "review_required",
+  "model_type": "basic",
+  "model_version": "demo-1",
+  "input_version": "b69c956e75e56b005c197ffc1cf6a23e4a2b6239acf678c09e7c95156ca386a3",
+  "calculated_at": "2026-11-26T08:00:00Z",
+  "scenario_avoidable_consumption": null,
+  "potential_payment_savings_rub": null,
+  "hypotheses": [
+    {
+      "type": "overheating",
+      "status": "pending",
+      "description": "Возможный перегрев",
+      "evidence": [
+        "Расход выше ожидаемого диапазона",
+        "В отделении измерено 24 °C"
+      ],
+      "recommended_action": "Проверить настройки отопления"
+    }
+  ]
 }
 ```

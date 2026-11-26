@@ -4,16 +4,18 @@ import sys
 from contextlib import contextmanager
 from datetime import datetime
 from getpass import getpass
-from hashlib import sha256
+from pathlib import Path
 from secrets import token_urlsafe
 from typing import get_args
 from uuid import uuid4
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
-from app.accounting import measured_intervals
+from app.analytics import AnalyticsImport, import_result
+from app.analytics_input import input_rows
 from app.auth import hasher
 from app.db import snapshot, transaction
 from app.schemas import Contract, Meter, Office, OfficeResource, Reading, Role, Tariff
@@ -35,13 +37,19 @@ def seed_demo(db):
     insert_if_missing(db, regions, {"id": "demo-region", "name": "Демонстрационный регион"})
     insert_if_missing(db, office_types, {"id": "demo-post-office", "name": "Почтовое отделение"})
     office_defaults = dict(region_id="demo-region", office_type_id="demo-post-office",
-                           timezone="Europe/Moscow", placement_type="detached", heated_area_m2="145",
-                           heated_area_source="synthetic")
+                           timezone="Europe/Moscow", placement_type="detached", heated_area_source="synthetic")
     for office_id, name in [("demo-145", "Демо с оплатой по счётчику"), ("demo-fixed", "Демо с фиксированной оплатой")]:
-        office = Office(id=office_id, name=name, address="Демонстрационный адрес", **office_defaults)
+        office = Office(
+            id=office_id, name=name, address="Демонстрационный адрес",
+            heated_area_m2="250" if office_id == "demo-145" else "145", **office_defaults,
+        )
         insert_if_missing(db, offices, office.model_dump())
         connection = OfficeResource(id=f"{office_id}-heat", office_id=office_id, resource_id="heat")
         insert_if_missing(db, office_resources, connection.model_dump())
+    db.execute(update(offices).where(
+        offices.c.id == "demo-145", offices.c.heated_area_m2 == 145,
+        offices.c.heated_area_source == "synthetic",
+    ).values(heated_area_m2=250))
     author = "demo-seed"
     if db.scalar(select(users.c.id).where(users.c.id == author)) is None:
         insert_if_missing(db, users, dict(id=author, login="demo-seed", role="operator", office_id="demo-145",
@@ -72,33 +80,10 @@ def seed_demo(db):
 
 
 def export_intervals(db, stream, office_id=None):
-    query = select(
-        offices, office_resources.c.id.label("service_id"), resources.c.id.label("resource"), resources.c.unit,
-    ).select_from(office_resources.join(offices).join(resources))
-    if office_id is not None:
-        if db.scalar(select(offices.c.id).where(offices.c.id == office_id)) is None:
-            raise ValueError("Unknown office")
-        query = query.where(offices.c.id == office_id)
-    for office in db.execute(query.order_by(offices.c.id, resources.c.id)).mappings():
-        _, intervals = measured_intervals(db, office["service_id"])
-        for interval in intervals:
-            if interval.consumption is None:
-                continue
-            row = interval.model_dump(mode="json", exclude={
-                "charge_rub", "contained_in_request", "status_reasons", "include_in_total",
-            })
-            row.update(
-                schema_version="1", office_id=office["id"], resource=office["resource"], unit=office["unit"],
-                timezone=office["timezone"], data_status="complete", provenance="measured",
-                weather_series_id=office["weather_series_id"],
-                office_features={key: str(office[key]) if office[key] is not None else None for key in (
-                    "heated_area_m2", "heated_area_source", "placement_type", "latitude", "longitude",
-                )},
-            )
-            payload = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            row["input_version"] = sha256(payload.encode()).hexdigest()
-            print(json.dumps(row, ensure_ascii=False), file=stream)
-
+    if office_id is not None and db.scalar(select(offices.c.id).where(offices.c.id == office_id)) is None:
+        raise ValueError("Unknown office")
+    for row in input_rows(db, office_id=office_id):
+        print(json.dumps(row, ensure_ascii=False), file=stream)
 
 write_connection = contextmanager(transaction)
 read_connection = contextmanager(snapshot)
@@ -115,6 +100,8 @@ def main():
     commands.add_parser("seed-demo")
     export = commands.add_parser("export-ds")
     export.add_argument("--office-id")
+    import_ds = commands.add_parser("import-ds")
+    import_ds.add_argument("path", help="Path to a result JSON file, or - for stdin")
     args = parser.parse_args()
     try:
         if args.command == "create-user":
@@ -133,10 +120,20 @@ def main():
         elif args.command == "seed-demo":
             with write_connection() as db:
                 seed_demo(db)
-        else:
+        elif args.command == "export-ds":
             with read_connection() as db:
                 export_intervals(db, sys.stdout, args.office_id)
-    except (IntegrityError, ValueError):
+        else:
+            payload = sys.stdin.read() if args.path == "-" else Path(args.path).read_text(encoding="utf-8")
+            result = AnalyticsImport.model_validate_json(payload)
+            with write_connection() as db:
+                created = import_result(db, result)
+            print("imported" if created else "already imported")
+    except ValidationError as error:
+        parser.error(str(error))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    except IntegrityError:
         parser.error("Conflicting record or invalid office, region, or role scope")
 
 

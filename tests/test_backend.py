@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import sys
 from decimal import Decimal
 from uuid import uuid4
 
@@ -8,12 +9,13 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, insert, text
+from sqlalchemy import create_engine, func, insert, select, text, update
 
-from app import db, main
+from app import cli, db, main
+from app.analytics import AnalyticsImport, import_result
 from app.auth import hasher
 from app.cli import export_intervals, seed_demo
-from app.tables import users
+from app.tables import analytics_results, offices, users
 
 PASSWORD = "integration-test-password"
 JAN = "2025-01-01T00:00:00+03:00"
@@ -79,6 +81,7 @@ def test_openapi_and_authentication():
         spec = client.get("/openapi.json").json()
         assert spec["paths"]["/api/v1/readings/{reading_id}"]["patch"]["security"]
         assert spec["paths"]["/api/v1/offices/{office_id}/consumption"]["get"]["security"]
+        assert spec["paths"]["/api/v1/offices/{office_id}/analytics"]["get"]["security"]
         request(client, "GET", "offices", status=401)
 
 
@@ -201,3 +204,83 @@ def test_create_office_and_meter_replacement(live):
     assert sorted(Decimal(row["consumption"]) for row in result["intervals"]) == [0, 2, 50]
     whole_building = next(row for row in result["intervals"] if row["meter_id"] == building_meter)
     assert whole_building["charge_rub"] is None
+
+
+def test_seed_demo_updates_existing_synthetic_area(live):
+    _, engine = live
+    with engine.begin() as connection:
+        area_query = select(offices.c.heated_area_m2).where(offices.c.id == "demo-145")
+        assert connection.scalar(area_query) == 250
+        connection.execute(update(offices).where(offices.c.id == "demo-145").values(heated_area_m2=145))
+        seed_demo(connection)
+        assert connection.scalar(area_query) == 250
+        connection.execute(update(offices).where(offices.c.id == "demo-145").values(
+            heated_area_m2=145, heated_area_source="observed",
+        ))
+        seed_demo(connection)
+        assert connection.scalar(area_query) == 145
+
+
+def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
+    client, engine = live
+    login(client, "office_manager")
+    params = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    path = "offices/demo-145/analytics"
+    request(client, "GET", path, 404, params=params)
+    request(client, "GET", "offices/demo-fixed/analytics", 404, params=params)
+
+    exported = io.StringIO()
+    with engine.connect() as connection:
+        export_intervals(connection, exported, "demo-145")
+    source = json.loads(exported.getvalue())
+    assert Decimal(source["office_features"]["heated_area_m2"]) == 250
+
+    # Test result in the format DS will hand off, with provenance from the real export.
+    payload = {key: source[key] for key in ("office_id", "resource", "unit", "timezone", "input_version")}
+    payload.update(
+        period_start=params["start"], period_end_exclusive=params["end"], model_type="basic",
+        model_version="test-1", calculated_at="2026-11-26T08:00:00Z",
+        actual_consumption=source["consumption"], expected_consumption="20.0", expected_consumption_lower="16.5",
+        expected_consumption_upper="23.5", deviation_consumption="6.8", deviation_pct="34.0",
+        analysis_status="review_required",
+        hypotheses=[{
+            "type": "overheating", "status": "pending", "description": "Возможный перегрев",
+            "evidence": ["Расход выше ожидаемого диапазона", "В отделении измерено 24 °C"],
+            "recommended_action": "Проверить настройки отопления",
+        }],
+    )
+    with engine.begin() as connection:
+        wrong_version = AnalyticsImport.model_validate(payload | {"input_version": "0" * 64})
+        with pytest.raises(ValueError, match="match a current exported"):
+            import_result(connection, wrong_version)
+
+    result_file = tmp_path / "result.json"
+    result_file.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cli", "import-ds", str(result_file)])
+    cli.main()
+    cli.main()
+    assert capsys.readouterr().out.splitlines() == ["imported", "already imported"]
+
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == 1
+        conflicting = AnalyticsImport.model_validate(payload | {"analysis_status": "normal"})
+        with pytest.raises(ValueError, match="different result already exists"):
+            import_result(connection, conflicting)
+
+    card = request(client, "GET", path, params=params)
+    assert card["actual_consumption"] == source["consumption"]
+    assert card["expected_consumption"] == "20.0"
+    assert card["expected_consumption_lower"] == "16.5"
+    assert card["expected_consumption_upper"] == "23.5"
+    assert card["deviation_consumption"] == "6.8"
+    assert card["analysis_status"] == "review_required" and card["freshness_status"] == "current"
+    assert card["hypotheses"][0]["recommended_action"] == "Проверить настройки отопления"
+    assert card["potential_payment_savings_rub"] is None and "charge_rub" not in card
+    assert Decimal(report(client)["charge_rub"]) == 80400
+
+    login(client, "operator")
+    request(client, "PATCH", "readings/heat-145-feb", json={"value": "127", "reason": "Уточнение показания"})
+    stale = request(client, "GET", path, params=params)
+    assert stale["freshness_status"] == "stale"
+    assert stale["actual_consumption"] == card["actual_consumption"]
+    assert Decimal(report(client)["consumption"]) == 27

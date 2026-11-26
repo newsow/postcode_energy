@@ -25,6 +25,14 @@ docker compose exec api python -m app.cli seed-demo
 docker compose exec -T api python -m app.cli export-ds --office-id demo-145 > heating.jsonl
 ```
 
+Для обмена с DS повторите `seed-demo`, передайте свежую выгрузку и загрузите полученный JSON:
+
+```sh
+docker compose exec -T api python -m app.cli import-ds - < result.json
+```
+
+Результат доступен через `GET /api/v1/offices/{office_id}/analytics` с теми же параметрами периода и ресурса, что и у `/consumption`.
+
 [Контракты HTTP и DS](docs/backend-contract.md) · [Контекст проекта](context.md)
 
 ## Проверки
