@@ -1,0 +1,203 @@
+import io
+import json
+import os
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, insert, text
+
+from app import db, main
+from app.auth import hasher
+from app.cli import export_intervals, seed_demo
+from app.tables import users
+
+PASSWORD = "integration-test-password"
+JAN = "2025-01-01T00:00:00+03:00"
+FEB = "2025-02-01T00:00:00+03:00"
+
+
+@pytest.fixture
+def live(monkeypatch):
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a PostgreSQL database for integration tests")
+    schema = "test_" + uuid4().hex
+    control = create_engine(url)
+    with control.begin() as connection:
+        connection.execute(text(f"CREATE SCHEMA {schema}"))
+    engine = create_engine(url, connect_args={"options": f"-csearch_path={schema},public -ctimezone=UTC"})
+    monkeypatch.setattr(db, "engine", engine)
+    monkeypatch.setattr(main, "engine", engine)
+    try:
+        config = Config("alembic.ini")
+        config.attributes["version_table_schema"] = schema
+        command.upgrade(config, "head")
+        with engine.begin() as connection:
+            seed_demo(connection)
+            seed_demo(connection)
+            password_hash = hasher.hash(PASSWORD)
+            for role, office_id, region_id in [
+                ("admin", None, None), ("operator", "demo-145", None), ("office_manager", "demo-145", None),
+                ("engineer", "demo-145", None), ("regional_manager", None, "demo-region"),
+            ]:
+                connection.execute(insert(users).values(
+                    id=role, login=role, role=role, office_id=office_id, region_id=region_id,
+                    password_hash=password_hash,
+                ))
+        with TestClient(main.app) as client:
+            yield client, engine
+    finally:
+        engine.dispose()
+        with control.begin() as connection:
+            connection.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+        control.dispose()
+
+
+def login(client, role):
+    response = client.post("/api/v1/auth/login", json={"login": role, "password": PASSWORD})
+    assert response.status_code == 200, response.text
+    client.headers["Authorization"] = "Bearer " + response.json()["access_token"]
+
+
+def request(client, method, path, status=200, **kwargs):
+    response = client.request(method, f"/api/v1/{path}", **kwargs)
+    assert response.status_code == status, response.text
+    return response.json() if response.content else None
+
+
+def report(client, office="demo-145", resource="heat", start="2025-01-01", end="2025-02-01"):
+    return request(client, "GET", f"offices/{office}/consumption",
+                   params={"resource": resource, "start": start, "end": end})
+
+
+def test_openapi_and_authentication():
+    with TestClient(main.app) as client:
+        spec = client.get("/openapi.json").json()
+        assert spec["paths"]["/api/v1/readings/{reading_id}"]["patch"]["security"]
+        assert spec["paths"]["/api/v1/offices/{office_id}/consumption"]["get"]["security"]
+        request(client, "GET", "offices", status=401)
+
+
+def test_demo_reports_and_export(live):
+    client, engine = live
+    assert client.get("/healthz").status_code == 200
+    login(client, "admin")
+    january = report(client)
+    assert Decimal(january["consumption"]) == Decimal("26.8")
+    assert Decimal(january["charge_rub"]) == 80400
+    assert january["data_status"] == january["billing_status"] == "complete"
+    assert january["intervals"][0]["reading_revision_ids"] == ["heat-145-jan-r1", "heat-145-feb-r1"]
+    fixed = report(client, "demo-fixed")
+    assert fixed["consumption"] is None
+    assert Decimal(fixed["charge_rub"]) == 60000
+    assert report(client, "demo-fixed", start="2025-01-02")["billing_status"] == "unavailable"
+    assert report(client, resource="water")["data_status"] == "not_applicable"
+    partial = report(client, start="2025-01-02")
+    assert partial["consumption"] is None
+    assert partial["intervals"][0]["contained_in_request"] is False
+
+    stream = io.StringIO()
+    with engine.connect() as connection:
+        export_intervals(connection, stream, "demo-145")
+    row = json.loads(stream.getvalue())
+    assert Decimal(row["consumption"]) == Decimal(january["consumption"])
+    assert row["period_start"] == january["intervals"][0]["period_start"]
+    assert row["period_end_exclusive"] == january["intervals"][0]["period_end_exclusive"]
+    assert row["unit"] == january["unit"]
+    assert "charge_rub" not in row
+
+
+def test_scopes_and_revisions(live):
+    client, _ = live
+    for role in ("office_manager", "engineer", "regional_manager"):
+        login(client, role)
+        assert len(request(client, "GET", "offices")) == (2 if role == "regional_manager" else 1)
+        request(client, "POST", "readings", 403, json={"meter_id": "heat-145", "observed_at": JAN, "value": 100})
+    login(client, "operator")
+    request(client, "GET", "offices/demo-fixed", 404)
+    request(client, "POST", "readings", 409, json={"meter_id": "heat-145", "observed_at": JAN, "value": 100})
+    reading = request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": "2025-01-15T00:00:00+03:00", "quality": "missing",
+    })
+    assert reading["author_id"] == "operator"
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    path = f"readings/{reading['id']}"
+    corrected = request(client, "PATCH", path, json={
+        "quality": "imputed", "source": "reconstruction", "value": "111", "reason": "Тестовое восстановление",
+    })
+    assert corrected["revision"] == 2
+    assert Decimal(report(client)["consumption"]) == Decimal("26.8")
+    request(client, "DELETE", path, 204, params={"reason": "Запись проверена"})
+    history = request(client, "GET", path + "/history")
+    assert [row["quality"] for row in history] == ["missing", "imputed", "imputed"]
+    assert history[0]["value"] is None and history[-1]["voided"]
+
+
+def test_tariff_change_and_reset(live):
+    client, _ = live
+    login(client, "admin")
+    request(client, "POST", "tariffs", 409, json={
+        "contract_id": "demo-metered", "valid_from": "2025-01-15", "rate_rub_per_unit": "4000",
+    })
+    request(client, "PATCH", "tariffs/demo-heat-rate", json={"valid_to": "2025-01-15"})
+    request(client, "POST", "tariffs", 201, json={
+        "contract_id": "demo-metered", "valid_from": "2025-01-15", "rate_rub_per_unit": "4000",
+    })
+    result = report(client)
+    assert Decimal(result["consumption"]) == Decimal("26.8")
+    assert result["charge_rub"] is None and "tariff_unresolved" in result["status_reasons"]
+    request(client, "POST", "readings", 201, json={
+        "meter_id": "heat-145", "observed_at": "2025-01-15T00:00:00+03:00", "value": "110",
+    })
+    assert Decimal(report(client)["charge_rub"]) == 97200
+    request(client, "POST", "meters/heat-145/resets", 201, json={
+        "reset_at": "2025-01-12T00:00:00+03:00", "reason": "Сброс для теста",
+    })
+    result = report(client)
+    assert result["consumption"] is None and result["data_status"] == "partial"
+    assert Decimal(result["known_consumption"]) == Decimal("16.8")
+    assert "meter_reset" in result["status_reasons"]
+
+
+def test_create_office_and_meter_replacement(live):
+    client, _ = live
+    login(client, "admin")
+    office = request(client, "POST", "offices", 201, json={
+        "region_id": "demo-region", "office_type_id": "demo-post-office", "name": "Новое отделение",
+        "address": "Тест", "timezone": "Europe/Moscow",
+    })
+    office_path = f"offices/{office['id']}"
+    assert request(client, "PATCH", office_path, json={"floors": 2})["floors"] == 2
+    request(client, "DELETE", office_path, 204)
+    assert request(client, "GET", office_path)["archived"] is True
+
+    request(client, "DELETE", "meters/heat-145", 204, params={"closed_at": FEB})
+    def create_meter(first, serial, *, replaces=None):
+        return request(client, "POST", "meters", 201, json={
+            "office_resource_id": "demo-145-heat", "serial_number": serial, "active_from": first,
+            "replaces_meter_id": replaces, "measurement_scope": "office", "include_in_total": True,
+        })["id"]
+
+    next_meter = create_meter(FEB, "Replacement", replaces="heat-145")
+    second_meter = create_meter(FEB, "Additive")
+    building_meter = request(client, "POST", "meters", 201, json={
+        "office_resource_id": "demo-145-heat", "serial_number": "Whole building", "active_from": FEB,
+        "measurement_scope": "building", "include_in_total": False,
+    })["id"]
+    march = "2025-03-01T00:00:00+03:00"
+    for meter_id, closing_value in [(next_meter, "0"), (second_meter, "2"), (building_meter, "50")]:
+        for moment, value in [(FEB, "0"), (march, closing_value)]:
+            request(client, "POST", "readings", 201, json={
+                "meter_id": meter_id, "observed_at": moment, "value": value,
+            })
+    result = report(client, start="2025-02-01", end="2025-03-01")
+    assert result["data_status"] == "complete"
+    assert Decimal(result["consumption"]) == 2
+    assert Decimal(result["charge_rub"]) == 6000
+    assert sorted(Decimal(row["consumption"]) for row in result["intervals"]) == [0, 2, 50]
+    whole_building = next(row for row in result["intervals"] if row["meter_id"] == building_meter)
+    assert whole_building["charge_rub"] is None
