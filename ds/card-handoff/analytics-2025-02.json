@@ -1,0 +1,39 @@
+{
+  "office_id": "pilot-183038",
+  "period_start": "2025-02-01",
+  "period_end_exclusive": "2025-03-01",
+  "timezone": "Europe/Moscow",
+  "input_version": "0394a4344ef08b3bca816d05de0eafcaea2b0be0c11f902406205236ce96c261",
+  "resource": "heat",
+  "unit": "Gcal",
+  "actual_consumption": "14.803155",
+  "expected_consumption": "12.159266",
+  "expected_consumption_lower": "9.929178",
+  "expected_consumption_upper": "12.602804",
+  "deviation_consumption": "2.643889",
+  "deviation_pct": "21.74",
+  "scenario_avoidable_consumption": null,
+  "potential_payment_savings_rub": null,
+  "data_completeness": 1,
+  "data_status": "complete",
+  "analysis_status": "review_required",
+  "status_reasons": [
+    "above_expected_range"
+  ],
+  "peer_comparison": null,
+  "model_type": "basic",
+  "model_version": "pilot-heat-placement-v1-8634536c6a6f",
+  "calculated_at": "2026-11-26T11:55:56.558716+00:00",
+  "hypotheses": [
+    {
+      "type": "overheating",
+      "status": "pending",
+      "description": "Возможный перегрев",
+      "evidence": [
+        "За период израсходовано 14.80 Гкал при верхней границе 12.60 Гкал.",
+        "Демонстрационный замер внутри помещения 24 °C при сценарной цели 21 °C."
+      ],
+      "recommended_action": "Проверить настройки отопления"
+    }
+  ]
+}
