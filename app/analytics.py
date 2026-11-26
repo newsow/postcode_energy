@@ -108,6 +108,13 @@ class AnalyticsImport(AnalyticsResult):
     payment_type: Literal["metered", "fixed", "mixed"] | None = None
     freshness_status: Literal["current", "stale"] | None = None
 
+    @model_validator(mode="after")
+    def validate_peer_status(self):
+        peers = self.peer_comparison
+        if self.resource == "electricity" and isinstance(peers, ElectricityPeerComparison):
+            peers.check_current_month_status()
+        return self
+
 
 class AnalyticsResponse(AnalyticsResult):
     freshness_status: Literal["current", "stale"] | None = None

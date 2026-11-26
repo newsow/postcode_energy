@@ -527,6 +527,10 @@ def test_electricity_peer_comparison_round_trip(live):
         ({"reason_code": "insufficient_peers"}, "An available peer comparison"),
         ({"status": "unavailable"}, "requires a reason_code"),
         ({"status": "unsupported"}, "status"),
+        ({"deviation_pct": "10"}, "Peer status does not match"),
+        ({"status": "within_peer_limit"}, "Peer status does not match"),
+        ({"status": "above_peers", "deviation_pct": "54.83", "above_threshold_months_last_3": 1},
+         "Peer status does not match"),
     ],
 )
 def test_electricity_peer_contract_rejects_invalid_values(changes, error):
@@ -546,3 +550,12 @@ def test_electricity_peer_contract_preserves_unavailable_own_history_rule():
     )
     with pytest.raises(ValueError, match="Unavailable comparison fields must be null"):
         AnalyticsImport.model_validate(payload)
+
+
+def test_peer_deviation_equal_to_threshold_is_within_limit():
+    payload = electricity_handoff()
+    peers = payload["peer_comparison"] | FULL_PEER_FIELDS | {
+        "status": "within_peer_limit", "deviation_pct": "54.83",
+    }
+    result = AnalyticsImport.model_validate(payload | {"peer_comparison": peers})
+    assert result.model_dump(mode="json")["peer_comparison"] == peers

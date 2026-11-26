@@ -60,3 +60,10 @@ class ElectricityPeerComparison(LegacyElectricityPeers):
         if self.status == "within_peer_limit" and hits == comparable:
             raise ValueError("within_peer_limit requires a comparable month without exceedance")
         return self
+
+    def check_current_month_status(self):
+        if self.status == "unavailable":
+            return
+        month_within_limit = Decimal(self.deviation_pct) <= Decimal(self.upper_deviation_threshold_pct)
+        if month_within_limit != (self.status == "within_peer_limit"):
+            raise ValueError("Peer status does not match the current month deviation and threshold")
