@@ -7,6 +7,17 @@ from app.accounting import measured_intervals
 from app.tables import office_resources, offices, resources
 
 
+def office_features(office):
+    return {key: str(office[key]) if office[key] is not None else None for key in (
+        "heated_area_m2", "heated_area_source", "placement_type", "latitude", "longitude",
+    )}
+
+
+def fingerprint(value):
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    return sha256(encoded.encode()).hexdigest()
+
+
 def input_rows(db, *, office_id=None, service_id=None):
     query = select(
         offices, office_resources.c.id.label("service_id"), resources.c.id.label("resource"), resources.c.unit,
@@ -27,10 +38,7 @@ def input_rows(db, *, office_id=None, service_id=None):
                 schema_version="1", office_id=office["id"], resource=office["resource"], unit=office["unit"],
                 timezone=office["timezone"], data_status="complete", provenance="measured",
                 weather_series_id=office["weather_series_id"],
-                office_features={key: str(office[key]) if office[key] is not None else None for key in (
-                    "heated_area_m2", "heated_area_source", "placement_type", "latitude", "longitude",
-                )},
+                office_features=office_features(office),
             )
-            payload = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            row["input_version"] = sha256(payload.encode()).hexdigest()
+            row["input_version"] = fingerprint(row)
             yield row

@@ -157,12 +157,13 @@ maintenance_tasks = Table(
 analytics_results = Table(
     "analytics_results", metadata, identifier(), ref("office_resource_id", "office_resources"),
     Column("period_start", Date, nullable=False), Column("period_end_exclusive", Date, nullable=False),
-    Column("input_version", String(64), nullable=False), Column("model_type", String(80), nullable=False),
+    Column("input_version", String(64), nullable=False), Column("backend_snapshot", String(64)),
+    Column("model_type", String(80), nullable=False),
     Column("model_version", String(80), nullable=False), Column("calculated_at", timestamp, nullable=False),
     Column("payload", JSONB, nullable=False),
     CheckConstraint("period_end_exclusive > period_start", name="analytics_period"),
     UniqueConstraint(
         "office_resource_id", "period_start", "period_end_exclusive", "input_version", "model_type", "model_version",
-        name="uq_analytics_result_version",
+        "backend_snapshot", name="uq_analytics_result_version", postgresql_nulls_not_distinct=True,
     ),
 )

@@ -128,7 +128,7 @@ def main():
             result = AnalyticsImport.model_validate_json(payload)
             with write_connection() as db:
                 created = import_result(db, result)
-            print("imported" if created else "already imported")
+            print({True: "imported", False: "already imported", None: "resource absent; no result stored"}[created])
     except ValidationError as error:
         parser.error(str(error))
     except (OSError, ValueError) as error:
