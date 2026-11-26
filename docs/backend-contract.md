@@ -1,0 +1,132 @@
+# Контракты первого этапа
+
+Контракт рабочего API и пакетного обмена для первого прогона. Контрольный пример основан на разделах 7.3 и 8 файла `context.md`.
+
+## HTTP
+
+Базовый путь `/api/v1`. Интерактивная схема доступна по `/docs`, OpenAPI по `/openapi.json`. У запросов с авторизацией заголовок `Authorization: Bearer <token>`. Списки возвращают массивы с параметрами `limit` (1–200, по умолчанию 50) и `offset` (по умолчанию 0).
+
+- `POST /auth/login` принимает JSON с `login` и `password`.
+- `/offices`, `/meters`, `/readings` предоставляют список, создание, чтение по ID, PATCH и DELETE. Фильтры реестра — `region_id`, `office_type_id`. Для приборов доступен `office_id`. Для журнала — `meter_id`, `start`, `end` в ISO 8601 со смещением. DELETE аннулирует показание с обязательным параметром `reason`, закрывает прибор по `closed_at` или архивирует отделение. `GET /readings/{id}/history` возвращает ревизии.
+- `GET /offices/{id}/consumption?resource=heat&start=2025-01-01&end=2025-02-01` возвращает объёмы, начисление и исходные интервалы. Даты запроса относятся к локальному календарю отделения. Timestamp показаний и интервалов представлен в UTC. В OpenAPI описаны точные схемы записи и чтения.
+- Маршруты справочников и условий — `/regions`, `/office-types`, `/resources`, `/office-resources`, `/contracts`, `/tariffs`. Запись доступна администратору. `POST /meters/{id}/resets` фиксирует сброс.
+- Коды доступа и ошибок — 401 для отсутствующей или истёкшей сессии, 403 при недостаточных правах на действие, 404 для отсутствующего или недоступного объекта, 409 при конфликте, 422 для некорректного запроса.
+
+Количество и деньги — десятичные строки. Поля `consumption` и `charge_rub` представляют итог при полном покрытии, поля `known_consumption` и `known_charge_rub` — доступный итог. Статусы расхода и начисления независимы: `complete`, `partial`, `unavailable`, `not_applicable`. Причины возвращаются машиночитаемыми кодами.
+
+## Пакетный вход DS
+
+Одна JSON-строка на пригодный интервал одного прибора. Формат версионируется полем `schema_version`. Время UTC позволяет точно сопоставить интервалы с локальными днями через `timezone`. `reading_revision_ids` и `reading_sources` перечислены в порядке от начала к концу. Граница измерения и состав нагрузки описывают область применимости модели. `weather_series_id` может быть пустым, готовность теплового сравнения DS проверяет по наличию нужных признаков и погоды. Версия входа идентифицирует содержимое записи и меняется при изменении её исходных данных. Тарифы в пакет не входят.
+
+### Контрольные ответы
+
+Для `demo-145` выбранный месяц возвращает, среди прочих полей:
+
+```json
+{
+  "office_id": "demo-145",
+  "resource": "heat",
+  "unit": "Gcal",
+  "timezone": "Europe/Moscow",
+  "period_start": "2025-01-01",
+  "period_end_exclusive": "2025-02-01",
+  "consumption": "26.800000",
+  "known_consumption": "26.800000",
+  "data_status": "complete",
+  "charge_rub": "80400.00",
+  "known_charge_rub": "80400.00",
+  "billing_status": "complete",
+  "payment_type": "metered",
+  "status_reasons": []
+}
+```
+
+Для `demo-fixed` тот же запрос возвращает `"charge_rub": "60000.00"`, `"billing_status": "complete"`, `"consumption": null` и `"data_status": "unavailable"`. Применимое начисление определяется по договору. После закрытия тарифного периода через PATCH создайте новый тариф с нужной датой начала. PATCH условий оплаты обновляет только `valid_to`, прежние ставки и суммы доступны в истории периодов.
+
+Для DS тот же месяц даёт одну строку JSONL. Здесь она отформатирована для чтения.
+
+```json
+{
+  "meter_id": "heat-145",
+  "period_start": "2024-12-31T21:00:00Z",
+  "period_end_exclusive": "2025-01-31T21:00:00Z",
+  "consumption": "26.800000",
+  "reading_revision_ids": [
+    "heat-145-jan-r1",
+    "heat-145-feb-r1"
+  ],
+  "reading_sources": [
+    "synthetic",
+    "synthetic"
+  ],
+  "measurement_scope": "office",
+  "heat_load_type": "heating",
+  "schema_version": "1",
+  "office_id": "demo-145",
+  "resource": "heat",
+  "unit": "Gcal",
+  "timezone": "Europe/Moscow",
+  "data_status": "complete",
+  "provenance": "measured",
+  "weather_series_id": null,
+  "office_features": {
+    "heated_area_m2": "250.000000",
+    "heated_area_source": "synthetic",
+    "placement_type": "detached",
+    "latitude": null,
+    "longitude": null
+  },
+  "input_version": "b69c956e75e56b005c197ffc1cf6a23e4a2b6239acf678c09e7c95156ca386a3"
+}
+```
+
+
+## Приём результата DS и аналитика карточки
+
+Перед первым прогоном примените миграции и повторите `seed-demo`. Команда обновляет отапливаемую площадь `demo-145` до 250 м², если в базе осталось исходное синтетическое значение 145 м². Отправьте Эмилю свежую выгрузку. Изменение площади меняет `input_version`.
+
+```sh
+docker compose exec -T api python -m app.cli import-ds - < result.json
+```
+
+На входе один JSON-объект. Используйте локальные даты `period_start` и `period_end_exclusive`. Версия входа, единица и фактический расход должны совпадать с одной актуальной строкой экспорта по этому периоду и отделению. Ключ импорта состоит из отделения, ресурса, периода, версии входа, типа и версии модели. Повтор того же расчёта возвращает `already imported`. Для нового содержания укажите новую версию модели.
+
+Ответ карточки доступен по `GET /api/v1/offices/demo-145/analytics?resource=heat&start=2025-01-01&end=2025-02-01` с обычным bearer-токеном. API отдаёт последний актуальный результат для точного периода. После изменения исходных данных сохранённая версия доступна со статусом `freshness_status: stale` до загрузки свежего расчёта. При отсутствии результата API возвращает 404. Начисление за тот же период читается через `/consumption`.
+
+Пример результата для первого прогона. `calculated_at` указывает фактическое время расчёта DS.
+
+```json
+{
+  "office_id": "demo-145",
+  "resource": "heat",
+  "unit": "Gcal",
+  "timezone": "Europe/Moscow",
+  "period_start": "2025-01-01",
+  "period_end_exclusive": "2025-02-01",
+  "actual_consumption": "26.800000",
+  "expected_consumption": "20.0",
+  "expected_consumption_lower": "16.5",
+  "expected_consumption_upper": "23.5",
+  "deviation_consumption": "6.8",
+  "deviation_pct": "34.0",
+  "analysis_status": "review_required",
+  "model_type": "basic",
+  "model_version": "demo-1",
+  "input_version": "b69c956e75e56b005c197ffc1cf6a23e4a2b6239acf678c09e7c95156ca386a3",
+  "calculated_at": "2026-11-26T08:00:00Z",
+  "scenario_avoidable_consumption": null,
+  "potential_payment_savings_rub": null,
+  "hypotheses": [
+    {
+      "type": "overheating",
+      "status": "pending",
+      "description": "Возможный перегрев",
+      "evidence": [
+        "Расход выше ожидаемого диапазона",
+        "В отделении измерено 24 °C"
+      ],
+      "recommended_action": "Проверить настройки отопления"
+    }
+  ]
+}
+```
