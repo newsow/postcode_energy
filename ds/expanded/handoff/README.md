@@ -14,7 +14,7 @@
 
 - [Выгрузка backend](export.jsonl) содержит три интервала с версиями входа.
 - [Электричество за июнь](electricity-2025-06.json), [вода за июнь](water-2025-06.json) и [вода за июль](water-2025-07.json) готовы для текущего `import-ds`.
-- [Макет воды за июнь](water-2025-06.draft.json) и [макет воды за июль](water-2025-07.draft.json) предлагают `usage_indicators.visitors` и `usage_indicators.liters_per_visitor`. Поддержку этих полей нужно согласовать с Ильёй и Егором. Проверенный backend возвращает ошибку схемы при импорте таких макетов.
+- [Вода за июнь с посещаемостью](water-2025-06.draft.json) и [вода за июль с посещаемостью](water-2025-07.draft.json) содержат `usage_indicators.visitors` и `usage_indicators.liters_per_visitor`. Эти файлы можно передать в `import-ds`, как в примере ниже. [Контракт показателей воды](../../../docs/backend-contract.md#показатели-воды-на-посетителя).
 
 ## Воспроизведение
 
