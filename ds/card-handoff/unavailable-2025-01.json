@@ -1,0 +1,19 @@
+{
+  "office_id": "pilot-422540",
+  "period_start": "2025-01-01",
+  "period_end_exclusive": "2025-02-01",
+  "resource": "heat",
+  "analysis_status": "insufficient_data",
+  "status_reasons": [
+    "measurement_scope_not_office"
+  ],
+  "unit": "Gcal",
+  "timezone": "Europe/Moscow",
+  "actual_consumption": null,
+  "expected_consumption": null,
+  "expected_consumption_lower": null,
+  "expected_consumption_upper": null,
+  "deviation_consumption": null,
+  "deviation_pct": null,
+  "hypotheses": []
+}
