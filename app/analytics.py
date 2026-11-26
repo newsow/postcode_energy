@@ -4,12 +4,13 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, ValidationInfo, field_validator, model_validator
 from sqlalchemy import insert, select
 
 from app.analytics_input import input_rows
 from app.analytics_snapshot import period_bounds, period_snapshot
 from app.auth import Snapshot, SnapshotUser
+from app.peer_comparison import ElectricityPeerComparison, LegacyElectricityPeers
 from app.records import get_row, office_row
 from app.schemas import DataStatus, Id, Input, Quantity
 from app.tables import analytics_results, office_resources, offices, resources
@@ -46,12 +47,27 @@ class AnalyticsResult(Input):
     data_status: DataStatus = "complete"
     analysis_status: Label
     status_reasons: list[str] = Field(default_factory=list)
-    peer_comparison: dict[str, JsonValue] | None = None
+    peer_comparison: ElectricityPeerComparison | LegacyElectricityPeers | dict[str, JsonValue] | None = None
     model_type: Label | None = None
     model_version: Label | None = None
     input_version: InputVersion | None = None
     calculated_at: AwareDatetime | None = None
     hypotheses: list[Hypothesis] = Field(default_factory=list)
+
+    @field_validator("peer_comparison", mode="before")
+    @classmethod
+    def validate_electricity_peers(cls, value, fields: ValidationInfo):
+        if value is None or fields.data.get("resource") != "electricity":
+            return value
+        if isinstance(value, LegacyElectricityPeers):
+            value = value.model_dump()
+        if isinstance(value, dict) and value.keys() <= LegacyElectricityPeers.model_fields.keys():
+            peers = LegacyElectricityPeers.model_validate(value)
+        else:
+            peers = ElectricityPeerComparison.model_validate(value)
+        if peers.unit != fields.data.get("unit"):
+            raise ValueError("Peer unit must match the analytics result unit")
+        return peers
 
     @model_validator(mode="after")
     def validate_result(self):

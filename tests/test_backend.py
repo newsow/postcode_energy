@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -456,3 +457,92 @@ def test_resource_absence_uses_registry_without_importing_results(live, tmp_path
     with engine.begin() as connection:
         with pytest.raises(ValueError, match="does not apply to a connected resource"):
             import_result(connection, result)
+
+
+HANDOFF_DIR = Path(__file__).resolve().parents[1] / "ds" / "expanded" / "handoff"
+FULL_PEER_FIELDS = {
+    "upper_deviation_threshold_pct": "54.83",
+    "above_threshold_months_last_3": 2,
+    "comparable_months_last_3": 3,
+    "reason_code": None,
+}
+
+
+def electricity_handoff():
+    return json.loads((HANDOFF_DIR / "electricity-2025-06.json").read_text(encoding="utf-8"))
+
+
+def test_electricity_peer_comparison_round_trip(live):
+    client, engine = live
+    login(client, "admin")
+    fixture = (HANDOFF_DIR / "seed.sql").read_text(encoding="utf-8")
+    seed = fixture.split("BEGIN;", 1)[1].rsplit("COMMIT;", 1)[0]
+    with engine.begin() as connection:
+        connection.connection.driver_connection.execute(seed, prepare=False)
+
+    legacy = electricity_handoff()
+    peers = legacy["peer_comparison"] | FULL_PEER_FIELDS
+    unavailable = peers | {
+        "peer_count": 2, "median_expected_consumption": None, "deviation_pct": None,
+        "upper_deviation_threshold_pct": None, "above_threshold_months_last_3": 0,
+        "comparable_months_last_3": 1, "status": "unavailable", "reason_code": "insufficient_peers",
+    }
+    zero_reference = unavailable | {
+        "peer_count": 8, "median_expected_consumption": "0.000000", "reason_code": "nonpositive_peer_reference",
+    }
+    path = "offices/pilot-184635/analytics"
+    query = {"resource": "electricity", "start": "2025-06-01", "end": "2025-07-01"}
+
+    variants = [legacy["peer_comparison"], peers, unavailable, zero_reference, None]
+    for day, variant in enumerate(variants, start=26):
+        # The original June file is imported verbatim. Revisions use independent model versions.
+        payload = legacy if day == 26 else legacy | {
+            "peer_comparison": variant, "model_version": f"peer-contract-test-{day}",
+            "calculated_at": f"2026-11-{day}T16:00:00Z",
+        }
+        result = AnalyticsImport.model_validate(payload)
+        with engine.begin() as connection:
+            assert import_result(connection, result)
+            assert not import_result(connection, result)
+        card = request(client, "GET", path, params=query)
+        assert card["analysis_status"] == "within_expected"
+        assert card["expected_consumption"] == "3354.119100"
+        assert card["deviation_pct"] == "0.59"
+        assert card["peer_comparison"] == variant
+
+    with engine.begin() as connection:
+        assert connection.scalar(select(func.count()).select_from(analytics_results)) == len(variants)
+
+
+@pytest.mark.parametrize(
+    ("changes", "error"),
+    [
+        ({"unit": "m3"}, "Peer unit must match"),
+        ({"peer_count": -1}, "peer_count"),
+        ({"peer_count": "8"}, "peer_count"),
+        ({"deviation_pct": 65.87}, "deviation_pct"),
+        ({"comparable_months_last_3": 4}, "comparable_months_last_3"),
+        ({"comparable_months_last_3": 1}, "cannot outnumber comparable"),
+        ({"above_threshold_months_last_3": 1}, "at least two exceedance months"),
+        ({"reason_code": "insufficient_peers"}, "An available peer comparison"),
+        ({"status": "unavailable"}, "requires a reason_code"),
+        ({"status": "unsupported"}, "status"),
+    ],
+)
+def test_electricity_peer_contract_rejects_invalid_values(changes, error):
+    payload = electricity_handoff()
+    payload["peer_comparison"].update(FULL_PEER_FIELDS | changes)
+    with pytest.raises(ValueError, match=error):
+        AnalyticsImport.model_validate(payload)
+
+
+def test_electricity_peer_contract_preserves_unavailable_own_history_rule():
+    payload = electricity_handoff()
+    payload["peer_comparison"].update(FULL_PEER_FIELDS)
+    payload.update(
+        analysis_status="insufficient_data", status_reasons=["incomplete_history"],
+        expected_consumption=None, expected_consumption_lower=None, expected_consumption_upper=None,
+        deviation_consumption=None, deviation_pct=None,
+    )
+    with pytest.raises(ValueError, match="Unavailable comparison fields must be null"):
+        AnalyticsImport.model_validate(payload)
