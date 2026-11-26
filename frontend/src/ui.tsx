@@ -1,9 +1,7 @@
-import { CalendarDays, ChevronDown, Droplets, FileQuestion, Flame, MapPin, Zap, X } from 'lucide-react'
+import { FileQuestion, MapPin, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { periods, resources } from './domain'
-import type { FilterChange, Period, Resource } from './domain'
 
 export function AppLink({ to, query, ...props }: Omit<ComponentProps<typeof Link>, 'to'> & { to: string; query?: Record<string, string> }) {
   const { search } = useLocation()
@@ -13,29 +11,13 @@ export function AppLink({ to, query, ...props }: Omit<ComponentProps<typeof Link
 }
 
 export function Badge({ tone, children }: { tone: 'red' | 'yellow' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
-  return <span className={`badge badge--${tone}`}><span className="status-dot" />{children}</span>
+  return <span className={`badge badge--${tone}`}>{children}</span>
 }
 
 export function PageTitle({ title, context, children }: { title: string; context: string; children?: ReactNode }) {
   return <div className="page-title">
     <div><h1>{title}</h1><p>{context}</p></div>
     {children && <div className="page-actions">{children}</div>}
-  </div>
-}
-
-export function Filters({ period, resource, change, resourceOnly }: { period: Period; resource: Resource; change: (selection: FilterChange) => void; resourceOnly?: boolean }) {
-  const ResourceIcon = resource === 'heat' ? Flame : resource === 'water' ? Droplets : Zap
-  return <div className="filters">
-    {!resourceOnly && <label className="select-control"><CalendarDays size={16} />
-      <select aria-label="Период" value={period} onChange={(event) => change({ period: event.target.value as Period })}>
-        {Object.entries(periods).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-      </select><ChevronDown size={13} className="select-arrow" />
-    </label>}
-    <label className="select-control"><ResourceIcon size={16} />
-      <select aria-label="Ресурс" value={resource} onChange={(event) => change({ resource: event.target.value as Resource })}>
-        {Object.entries(resources).map(([value, { name }]) => <option key={value} value={value}>{name}</option>)}
-      </select><ChevronDown size={13} className="select-arrow" />
-    </label>
   </div>
 }
 

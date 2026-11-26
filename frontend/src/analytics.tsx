@@ -1,3 +1,4 @@
+import { Filters } from './legacy-filters'
 import { ArrowLeft, ChevronRight, ClipboardCheck, Map as MapIcon, MailCheck, Minus, Plus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent, PointerEvent } from 'react'
@@ -6,14 +7,14 @@ import {
   officeKey, quantity, regionPath, regionsGeometry, regionStatusLabel, resources, rubles,
 } from './domain'
 import type { FilterChange, Office, Region, Resource, Role, Slice } from './domain'
-import { AppLink, Badge, Dialog, Empty, Filters, MapNote, PageTitle, PanelHeading, Summary } from './ui'
+import { AppLink, Badge, Dialog, Empty, MapNote, PageTitle, PanelHeading, Summary } from './ui'
 import { lastDay, requestStatus } from './workflow'
 import type { DemoState } from './workflow'
 
 type ChangeFilter = (selection: FilterChange) => void
 
 const colors = [
-  ['high', 'Требует внимания · высокий потенциал'],
+  ['high', 'Требует внимания / высокий потенциал'],
   ['watch', 'Требует внимания'],
   ['ok', 'В пределах критерия'],
   ['none', 'Недостаточно данных'],
@@ -149,8 +150,9 @@ function RegionalMap({ region }: { region: Region }) {
           return <AppLink className="office-pin" key={office.id} to={officePath(region.id, office.id)} aria-label={`${office.city}, ОПС ${office.id}`}>
             {Math.hypot(x - office.x, y - office.y) > 0 && <line x1={office.x} y1={office.y} x2={x} y2={y} className="pin-guide" />}
             <g transform={`translate(${x} ${y})`}>
-              <circle className={`pin--${office.status}`} r="11" /><text className="pin-index" textAnchor="middle" dy=".35em">{index + 1}</text>
-              <title>{office.city}, ОПС {office.id} · +{office.delta}%</title>
+              <circle className="pin-halo" r="15" />
+              <circle className={`pin-center pin--${office.status}`} r="10" /><text className="pin-index" textAnchor="middle" dy=".35em">{index + 1}</text>
+              <title>{office.city}, ОПС {office.id} / +{office.delta}%</title>
             </g>
           </AppLink>
         })}
@@ -166,7 +168,7 @@ function OfficeRows({ region, resource, showIndex }: { region: Region; resource:
     <table className="data-table offices-table">
       <thead><tr><th>Отделение</th><th>Факт, {unit}</th><th>Модель, {unit}</th><th>Отклонение</th><th>Потенциал</th><th>Статус</th><th><span className="sr-only">Переход</span></th></tr></thead>
       <tbody>{region.offices.map((office, index) => <tr key={office.id}>
-        <td><AppLink to={officePath(region.id, office.id)} className="indexed-office">{showIndex && <span className={`office-index office-index--${office.status}`} aria-hidden="true">{index + 1}</span>}<span className="cell-title"><strong>{office.city}</strong><span>ОПС {office.id}</span><span className="office-mobile-status">{office.status === 'red' ? 'Приоритет' : 'Стоит проверить'}</span></span></AppLink></td>
+        <td><AppLink to={officePath(region.id, office.id)} className="indexed-office">{showIndex && <span className="office-index" aria-hidden="true">{index + 1}</span>}<span className="cell-title"><strong>{office.city}</strong><span>ОПС {office.id}</span><span className="office-mobile-status">{office.status === 'red' ? 'Приоритет' : 'Стоит проверить'}</span></span></AppLink></td>
         <td>{quantity(office.actual)}</td><td>{quantity(office.expected)}</td>
         <td className={office.status === 'red' ? 'text-red' : 'text-yellow'}>+{office.delta}%</td><td>{rubles(office.potential)}</td>
         <td><OfficeStatus office={office} /></td>

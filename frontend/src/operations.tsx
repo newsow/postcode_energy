@@ -230,7 +230,6 @@ export function WorkScreen({ tasks, canComplete, onComplete }: { tasks: Task[]; 
         <PanelHeading title={canComplete ? 'Мои работы' : 'Список работ'} subtitle="Ближайшие сроки вверху" end={<select aria-label="Статус работ" className="simple-select" value={status} onChange={(event) => setStatus(event.target.value)}><option value="open">Открытые</option><option value="all">Все</option><option value="done">Выполненные</option></select>} />
         {visible.length ? <ul className="task-list">{visible.map((item) => <li key={item.id}>
           <button className={`task-row ${item.id === task?.id ? 'selected-row' : ''}`} aria-pressed={item.id === task?.id} onClick={() => setSelected(item.id)}>
-            <span className={`task-dot ${item.priority ? 'task-dot--red' : ''}`} />
             <span className="row-label"><strong>{item.title}</strong><small>{item.city} / ОПС {item.office}</small></span>
             <span className="task-date"><strong>До {dateLabel(item.due)}</strong><small>{item.result ? 'Выполнена' : item.priority ? 'Приоритет' : 'Назначена'}</small></span>
             <ChevronRight size={17} />

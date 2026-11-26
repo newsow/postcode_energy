@@ -615,3 +615,45 @@ def test_usage_indicators_require_water_and_visitors_for_a_ratio():
         AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": "2.3"}})
     result = AnalyticsImport.model_validate(payload | {"usage_indicators": {"visitors": 0, "liters_per_visitor": None}})
     assert result.usage_indicators.liters_per_visitor is None
+
+
+def test_workspaces_access_and_assignments(live):
+    client, _ = live
+    login(client, "admin")
+    field = request(client, "POST", "office-fields", 201, json={"name": "Помещение для осмотра", "kind": "text"})
+    request(client, "PUT", "offices/demo-145/field-values", json={field["id"]: "Подвал"})
+    account = request(client, "POST", "accounts", 201, json={
+        "login": "manager-network", "password": PASSWORD, "role": "network_manager",
+    })
+    assert "password_hash" not in account
+    regional_engineer = request(client, "POST", "accounts", 201, json={
+        "login": "regional-engineer", "password": PASSWORD, "role": "engineer", "region_id": "demo-region",
+    })
+    request(client, "POST", "accounts", 422, json={
+        "login": "wrong-scope", "password": PASSWORD, "role": "engineer", "office_id": "demo-145",
+    })
+    query = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    request(client, "GET", "monitoring", 403, params=query)
+    login(client, "manager-network")
+    request(client, "GET", "accounts", 403)
+    assert request(client, "GET", "offices/demo-145/field-values") == {field["id"]: "Подвал"}
+    assert request(client, "GET", "monitoring", params=query)["regions"][0]["charge"] == "140400.00"
+    task = {
+        "office_id": "demo-145", "assignee_id": regional_engineer["id"], "kind": "meter_check", "title": "Сверить расход",
+        "reason": "Проверить исходные данные", "instructions": "Сверить заводской номер и снять показание",
+        "due_at": "2025-02-03T08:15:00",
+    }
+    request(client, "POST", "work-tasks", 403, json=task)
+    login(client, "office_manager")
+    request(client, "POST", "work-tasks", 404, json={**task, "office_id": "demo-fixed"})
+    assigned = request(client, "POST", "work-tasks", 201, json=task)
+    assert assigned["due_at"] == "2025-02-03T05:15:00Z"
+    login(client, "engineer")
+    assert request(client, "GET", "work-tasks") == []
+    request(client, "PATCH", f"work-tasks/{assigned['id']}", 404, json={"result": "Чужая работа"})
+    login(client, "regional-engineer")
+    assert request(client, "GET", "offices") == []
+    assert request(client, "GET", "work-tasks")[0]["instructions"] == task["instructions"]
+    finished = request(client, "PATCH", f"work-tasks/{assigned['id']}", json={"result": "Номер совпадает"})
+    assert finished["status"] == "completed"
+    request(client, "PATCH", f"work-tasks/{assigned['id']}", 409, json={"result": "Повтор"})

@@ -1,15 +1,11 @@
-import geography from './data/geography.json'
+export { count, coverage, dateLabel, quantity, regionsGeometry, resources, rubles } from './format'
+export type { Resource } from './format'
+import type { Resource } from './format'
 import snapshots from './data/monitoring.json'
 
 export const periods = {
   '2026-01': 'Январь 2026',
   '2026-02': 'Февраль 2026',
-} as const
-
-export const resources = {
-  heat: { name: 'Отопление', unit: 'Гкал', caption: 'тепла' },
-  electricity: { name: 'Электричество', unit: 'кВт·ч', caption: 'электричества' },
-  water: { name: 'Вода', unit: 'м³', caption: 'воды' },
 } as const
 
 export const roles = {
@@ -20,7 +16,6 @@ export const roles = {
 } as const
 
 export type Period = keyof typeof periods
-export type Resource = keyof typeof resources
 export type Role = keyof typeof roles
 export type FilterChange = { period: Period } | { resource: Resource }
 export type RegionStatus = 'high' | 'watch' | 'ok' | 'none'
@@ -62,7 +57,6 @@ export interface Slice {
 
 export const demoRegion = 'MUR'
 export const demoOffice = '183038'
-export const regionsGeometry = geography
 const slices: Slice[] = snapshots.map((snapshot) => ({
   ...snapshot,
   period: snapshot.period === '2026-02' ? '2026-02' : '2026-01',
@@ -99,17 +93,8 @@ export function getNetworkSummary(regions: Region[]) {
   }
 }
 
-const integer = new Intl.NumberFormat('ru-RU')
-const decimal = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
 const millions = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const shortDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeZone: 'UTC' })
-
-export const quantity = (value: number) => decimal.format(value)
-export const count = (value: number) => integer.format(value)
-export const rubles = (value: number | null) => value === null ? 'Нет оценки' : `${integer.format(value)} ₽`
 export const millionRubles = (value: number) => `${millions.format(value / 1_000_000)} млн ₽`
-export const coverage = (assessed: number, total: number) => total ? `${decimal.format(assessed * 100 / total)}%` : 'Нет оценки'
-export const dateLabel = (iso: string) => shortDate.format(new Date(`${iso}T00:00:00Z`))
 export const regionPath = (region: string) => `/regions/${region}`
 export const officePath = (region: string, office: string) => `${regionPath(region)}/offices/${office}`
 export const officeKey = (slice: Slice, region: string, office: string) => `${slice.period}/${slice.resource}/${region}/${office}`

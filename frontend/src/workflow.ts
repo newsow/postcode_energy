@@ -27,6 +27,7 @@ export interface Task {
   region: string
   office: string
   city: string
+  address?: string
   title: string
   due: string
   reason: string

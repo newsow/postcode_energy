@@ -1,3 +1,4 @@
+import { Filters } from './legacy-filters'
 import { ArrowLeft, Building2, ChevronRight, GitCompareArrows, MapPin, Search } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -7,7 +8,7 @@ import {
 } from './domain'
 import type { FilterChange, Office, Period, Resource, Slice } from './domain'
 import dsExample from './data/demo-145.json'
-import { AppLink, Badge, Empty, Filters, PageTitle, PanelHeading } from './ui'
+import { AppLink, Badge, Empty, PageTitle, PanelHeading } from './ui'
 
 export interface OfficeProfile {
   id: string
@@ -129,7 +130,7 @@ export function OfficeCatalog({ slice, regionId, onFilter }: { slice: Slice; reg
           <tbody>{list.map((office) => {
             const obs = observation(slice, office)
             return <tr key={office.id}>
-              <td><AppLink className="cell-title" to={officePath(region, office.id)}><strong>{officeDisplayId(office.id)} · {office.city}</strong><span>{office.address ?? 'Адрес не указан'}</span></AppLink></td>
+              <td><AppLink className="cell-title" to={officePath(region, office.id)}><strong>{officeDisplayId(office.id)} / {office.city}</strong><span>{office.address ?? 'Адрес не указан'}</span></AppLink></td>
               <td>{office.type}<small>{office.placement}</small></td><td>{areaText(office.area)}</td>
               <td>{obs ? quantity(obs.actual) : '—'}</td><td>{obs ? <Badge tone={obs.status}>{obs.status === 'red' ? 'Приоритет' : 'Стоит проверить'}</Badge> : <Badge tone="gray">Нет оценки</Badge>}</td>
               <td><AppLink className="icon-button" to={officePath(region, office.id)} aria-label={`Открыть ${officeDisplayId(office.id)}`}><ChevronRight size={17} /></AppLink></td>
@@ -161,13 +162,13 @@ function Passport({ office }: { office: OfficeProfile }) {
 
 function Exemplar() {
   return <section className="panel">
-    <PanelHeading title="Пример расчёта DS по отоплению" subtitle={`Интервал [${dateLabel(dsExample.period_start)}, ${dateLabel(dsExample.period_end_exclusive)}) · ${dsExample.timezone}`} />
+    <PanelHeading title="Пример расчёта DS по отоплению" subtitle={`Интервал [${dateLabel(dsExample.period_start)}, ${dateLabel(dsExample.period_end_exclusive)}) / ${dsExample.timezone}`} />
     <dl className="passport-fields">
       <div><dt>Измеренный расход</dt><dd>{quantity(dsExample.actual_consumption)} Гкал</dd></div>
-      <div><dt>Ожидание и диапазон</dt><dd>{quantity(dsExample.expected_consumption)} Гкал · {quantity(dsExample.expected_consumption_lower)}–{quantity(dsExample.expected_consumption_upper)} Гкал</dd></div>
+      <div><dt>Ожидание и диапазон</dt><dd>{quantity(dsExample.expected_consumption)} Гкал / {quantity(dsExample.expected_consumption_lower)}–{quantity(dsExample.expected_consumption_upper)} Гкал</dd></div>
       <div><dt>Отклонение</dt><dd>+{quantity(dsExample.deviation_consumption)} Гкал (+{quantity(dsExample.deviation_pct)}%)</dd></div>
       <div><dt>Экономический эффект</dt><dd>{rubles(dsExample.potential_payment_savings_rub)}</dd></div>
-      <div><dt>Модель</dt><dd>Базовая · {dsExample.model_version}</dd></div>
+      <div><dt>Модель</dt><dd>Базовая / {dsExample.model_version}</dd></div>
       <div><dt>Полнота учёта за интервал</dt><dd>{quantity(dsExample.data_completeness * 100)}%</dd></div>
       <div><dt>Гипотеза</dt><dd>{dsExample.hypotheses[0].description}. {dsExample.hypotheses[0].recommended_action}.</dd></div>
       <div><dt>Основания</dt><dd>{dsExample.hypotheses[0].evidence.join('. ')}.</dd></div>
@@ -190,9 +191,9 @@ export function OfficeCard({ profile, slice, onFilter, children }: {
       <Filters period={slice.period} resource={slice.resource} change={onFilter} />
     </PageTitle>
     <section className="panel office-identity" aria-label="Сведения об отделении">
-      <div className="office-address"><Building2 size={20} /><div><strong>{profile.address ? `г. ${profile.city}, ${profile.address}` : profile.city}</strong><span>{profile.type} · {profile.placement}</span></div></div>
+      <div className="office-address"><Building2 size={20} /><div><strong>{profile.address ? `г. ${profile.city}, ${profile.address}` : profile.city}</strong><span>{profile.type} / {profile.placement}</span></div></div>
       <div><span>Площадь</span><strong>{areaText(profile.area)}</strong></div><div><span>Режим работы</span><strong>{profile.hours}</strong></div>
-      <div><span>Учёт / оплата</span><strong>{profile.scope} · {profile.payment}</strong></div>
+      <div><span>Учёт / оплата</span><strong>{profile.scope} / {profile.payment}</strong></div>
     </section>
     <div className="section-tabs" aria-label="Разделы карточки">
       <button aria-pressed={tab === 'analysis'} onClick={() => setTab('analysis')}>Аналитика</button>
@@ -210,7 +211,7 @@ export function OfficeCard({ profile, slice, onFilter, children }: {
 function OfficeSelect({ label, region, id, onChange }: { label: string; region: string; id: string; onChange: (id: string) => void }) {
   const options = profilesFor(region)
   return <label className="field-control"><span>{label}</span><select aria-label={label} value={id} onChange={(event) => onChange(event.target.value)} disabled={!options.length}>
-    {options.length ? options.map((office) => <option key={office.id} value={office.id}>{officeDisplayId(office.id)} · {office.city}</option>) : <option value="">Нет отделений</option>}
+    {options.length ? options.map((office) => <option key={office.id} value={office.id}>{officeDisplayId(office.id)} / {office.city}</option>) : <option value="">Нет отделений</option>}
   </select></label>
 }
 
@@ -282,16 +283,16 @@ export function OfficeComparison({ slice, regionId, onFilter }: { slice: Slice; 
           <OfficeSelect label="Отделение Б" region={right.region} id={right.id} onChange={(id) => setRight({ ...right, id })} />
         </> : <>
           <PeriodSelect label="Второй период" period={periodB} onChange={setPeriodB} />
-          <p>{leftOffice ? `${officeDisplayId(leftOffice.id)} · ${leftOffice.city}` : 'Выберите отделение в первой колонке.'}</p>
+          <p>{leftOffice ? `${officeDisplayId(leftOffice.id)} / ${leftOffice.city}` : 'Выберите отделение в первой колонке.'}</p>
         </>}</div>
       </section>
     </div>
     <section className="panel">
       <PanelHeading title="Сравнение показателей" subtitle={`Ресурс: ${currentResource.name}. Периоды: ${periodLabel(slice.period)} / ${periodLabel(actualPeriodB)}.`} />
       <div className="table-scroll"><table className="data-table compare-table">
-        <thead><tr><th>Показатель</th><th>{leftOffice ? officeDisplayId(leftOffice.id) : 'А'} · {periodLabel(slice.period)}</th><th>{rightOffice ? officeDisplayId(rightOffice.id) : 'Б'} · {periodLabel(actualPeriodB)}</th></tr></thead>
+        <thead><tr><th>Показатель</th><th>{leftOffice ? officeDisplayId(leftOffice.id) : 'А'} / {periodLabel(slice.period)}</th><th>{rightOffice ? officeDisplayId(rightOffice.id) : 'Б'} / {periodLabel(actualPeriodB)}</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Город / размещение</th>{[leftOffice, rightOffice].map((office, i) => <td key={i}>{office ? `${office.city} · ${office.placement}` : '—'}</td>)}</tr>
+          <tr><th scope="row">Город / размещение</th>{[leftOffice, rightOffice].map((office, i) => <td key={i}>{office ? `${office.city} / ${office.placement}` : '—'}</td>)}</tr>
           <tr><th scope="row">Площадь для расчёта</th>{[leftOffice, rightOffice].map((office, i) => <td key={i}>{office ? areaText(slice.resource === 'heat' ? office.heatedArea : office.area) : '—'}</td>)}</tr>
           {metricRows.map(([label, key]) => <tr key={key}><th scope="row">{label}</th><td>{value(leftObs, leftOffice, key)}</td><td>{value(rightObs, rightOffice, key)}</td></tr>)}
         </tbody>
