@@ -1,0 +1,22 @@
+{
+  "electricity": {
+    "unit": "kWh",
+    "result_count": 120,
+    "unavailable_count": 0,
+    "mae": "41.081906",
+    "statuses": {
+      "review_required": 19,
+      "within_expected": 101
+    }
+  },
+  "water": {
+    "unit": "m3",
+    "result_count": 120,
+    "unavailable_count": 0,
+    "mae": "0.886861",
+    "statuses": {
+      "within_expected": 97,
+      "review_required": 23
+    }
+  }
+}

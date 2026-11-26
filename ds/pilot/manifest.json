@@ -1,0 +1,28 @@
+{
+  "schema_version": "pilot-observed-v1",
+  "snapshot_date": "2026-11-26",
+  "office_count": 20,
+  "weather_row_count": 14620,
+  "weather_start_date": "2024-01-01",
+  "weather_end_date_inclusive": "2025-12-31",
+  "official_directory": {
+    "source_page": "https://info.pochta.ru/support/database/ops",
+    "archive_url": "https://www.pochta.ru/assets/P_Indx_7647760d12.zip",
+    "dbf_file": "PIndx21.dbf",
+    "archive_sha256": "e52972dc2d56fa37b86727f64438ef6ce7a533e4f31ed015b4675a8023199139"
+  },
+  "office_enrichment": {
+    "provider": "Postcalc",
+    "status_evidence": "Index in official archive and an open schedule in the public office card.",
+    "schedule_scope": "Published schedule at snapshot date, not historical hours of operation.",
+    "redistribution": "Check Postcalc terms before publication."
+  },
+  "weather": {
+    "provider": "Open-Meteo",
+    "model": "ERA5-Land",
+    "documentation": "https://open-meteo.com/en/docs/historical-weather-api",
+    "attribution": "Weather data by Open-Meteo.com, ERA5-Land reanalysis (ECMWF/Copernicus).",
+    "terms": "https://open-meteo.com/en/terms"
+  },
+  "excluded_candidates": []
+}

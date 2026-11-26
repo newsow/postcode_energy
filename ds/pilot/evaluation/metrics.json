@@ -1,0 +1,156 @@
+{
+  "balance_temperature_c": 18,
+  "validation_quantile": 0.9,
+  "held_out_offices": [
+    "pilot-183038",
+    "pilot-354200",
+    "pilot-422370",
+    "pilot-633520",
+    "pilot-678030",
+    "pilot-690106"
+  ],
+  "selected_by_validation_mae": "linear_placement",
+  "rows_by_split": {
+    "new_offices": 144,
+    "train": 168,
+    "validation": 84,
+    "later_months": 84
+  },
+  "eligible_by_split": {
+    "new_offices": 134,
+    "train": 124,
+    "validation": 63,
+    "later_months": 60
+  },
+  "exclusion_counts": {
+    "zero_hdd": 24,
+    "resource_absent": 24,
+    "measurement_scope_not_office": 24,
+    "crosses_month_boundary": 2,
+    "heating_not_separately_measured": 24,
+    "no_exact_interval": 1
+  },
+  "fitted_coefficients": {
+    "area": 0.030055583999333998,
+    "area_hdd": 9.38335085546527e-05,
+    "linear_placement": {
+      "detached": 0.00010612374069922952,
+      "embedded": 7.325769345428809e-05
+    }
+  },
+  "alert_thresholds_gcal": {
+    "area": 12.832752096153847,
+    "area_hdd": 1.4250794329127636,
+    "linear_placement": 0.4435377338510076
+  },
+  "lower_residual_offsets_gcal": {
+    "area": -5.890894463869463,
+    "area_hdd": -3.0175054823899563,
+    "linear_placement": -2.230087516438113
+  },
+  "metrics": {
+    "validation": {
+      "area": {
+        "mae_gcal": 5.5575842341679484,
+        "evaluated_intervals": 63,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 6,
+        "false_alarms_per_100_intervals": 9.523809523809524
+      },
+      "area_hdd": {
+        "mae_gcal": 2.0204186376607485,
+        "evaluated_intervals": 63,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 6,
+        "false_alarms_per_100_intervals": 9.523809523809524
+      },
+      "linear_placement": {
+        "mae_gcal": 1.1934171448373354,
+        "evaluated_intervals": 63,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 6,
+        "false_alarms_per_100_intervals": 9.523809523809524
+      }
+    },
+    "later_months": {
+      "area": {
+        "mae_gcal": 5.741943383971584,
+        "evaluated_intervals": 60,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 5,
+        "false_alarms_per_100_intervals": 8.333333333333334
+      },
+      "area_hdd": {
+        "mae_gcal": 1.779272112907387,
+        "evaluated_intervals": 60,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 5,
+        "false_alarms_per_100_intervals": 8.333333333333334
+      },
+      "linear_placement": {
+        "mae_gcal": 1.2208603127977296,
+        "evaluated_intervals": 60,
+        "events": 0,
+        "detected_events": 0,
+        "recall": null,
+        "false_alarms": 4,
+        "false_alarms_per_100_intervals": 6.666666666666667
+      }
+    },
+    "new_offices": {
+      "area": {
+        "mae_gcal": 4.9953780276278446,
+        "evaluated_intervals": 134,
+        "events": 4,
+        "detected_events": 2,
+        "recall": 0.5,
+        "false_alarms": 5,
+        "false_alarms_per_100_intervals": 3.7313432835820897
+      },
+      "area_hdd": {
+        "mae_gcal": 1.1775836650739921,
+        "evaluated_intervals": 134,
+        "events": 4,
+        "detected_events": 4,
+        "recall": 1.0,
+        "false_alarms": 13,
+        "false_alarms_per_100_intervals": 9.701492537313433
+      },
+      "linear_placement": {
+        "mae_gcal": 1.2407650297308603,
+        "evaluated_intervals": 134,
+        "events": 4,
+        "detected_events": 4,
+        "recall": 1.0,
+        "false_alarms": 10,
+        "false_alarms_per_100_intervals": 7.462686567164179
+      }
+    }
+  },
+  "pilot_183038": [
+    {
+      "period_start": "2025-02-01",
+      "actual_gcal": 14.803155,
+      "expected_gcal": 12.159265551477132,
+      "residual_gcal": 2.6438894485228683,
+      "review_required": true
+    },
+    {
+      "period_start": "2025-03-01",
+      "actual_gcal": 11.576275,
+      "expected_gcal": 13.002121524858552,
+      "residual_gcal": -1.4258465248585512,
+      "review_required": false
+    }
+  ]
+}
