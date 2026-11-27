@@ -53,6 +53,7 @@ export interface AnalyticsResult {
   timezone: string
   unit: string
   actual_consumption: Decimal
+  model_version?: string | null
   expected_consumption: Decimal
   expected_consumption_lower: Decimal
   expected_consumption_upper: Decimal

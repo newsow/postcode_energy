@@ -246,9 +246,15 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
         ? '—' : amount(data.usage_indicators.liters_per_visitor, 'л'),
         hint: !data?.usage_indicators?.visitors || data.usage_indicators.liters_per_visitor == null ? 'Нет данных для расчёта на посетителя' : undefined },
     )
-  } else if (data?.expected_consumption != null) {
-    metrics.push({ label: 'Ожидание по истории', value: amount(data.expected_consumption, unit) })
-    if (data.expected_consumption_lower != null && data.expected_consumption_upper != null && resource === 'heat') {
+  }
+  if (data?.expected_consumption != null) {
+    const adjustedWater = isWater && data.model_version?.startsWith('expanded-utilities-batch-water-activity-v1-')
+    metrics.push({
+      label: adjustedWater ? 'Ожидаемый расход с учётом посещаемости' : 'Ожидание по истории',
+      value: amount(data.expected_consumption, unit),
+      hint: adjustedWater ? 'Учитывает посетителей и рабочие дни за выбранный месяц' : undefined,
+    })
+    if (data.expected_consumption_lower != null && data.expected_consumption_upper != null && (isWater || resource === 'heat')) {
       metrics.push({ label: 'Ожидаемый диапазон', value: `${decimalText(data.expected_consumption_lower)}–${decimalText(data.expected_consumption_upper)} ${unit}` })
     }
     metrics.push({ label: 'Отклонение от ожидания', value: percent(data.deviation_pct) })
