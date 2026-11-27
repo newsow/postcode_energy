@@ -8,6 +8,10 @@ import { Badge, Dialog, Empty, PageTitle, PanelHeading } from './ui'
 
 const dayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const outcomes = ['Устранено', 'Устранить не удалось', 'Проблема не подтвердилась', 'Нужна повторная проверка']
+function reportedOutcome(result: string | null) {
+  return outcomes.find(outcome => result?.split('\n', 1)[0] === 'Исход выезда: ' + outcome)
+}
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 
 function localDay(value: string | Date, timeZone?: string) {
@@ -63,9 +67,13 @@ function Calendar({ tasks, waiting, error, engineer, onComplete }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const notes = String(new FormData(event.currentTarget).get('notes') ?? '').trim()
+    const form = new FormData(event.currentTarget)
+    const comment = String(form.get('notes') ?? '').trim()
+    const next = String(form.get('next') ?? '').trim()
+    const notes = [`Исход выезда: ${form.get('outcome')}`, comment, next && `Следующее действие: ${next}`].filter(Boolean).join('\n')
     if (!open) return
-    if (!notes) { setFormError('Опишите результат работы.'); return }
+    if (notes.length > 1000) { setFormError('Сократите отчёт до 1000 знаков вместе с исходом и следующим действием.'); return }
+    if (!comment) { setFormError('Опишите результат работы.'); return }
     setBusy(true)
     setFormError('')
     try { await onComplete(open.id, notes); setPicked(selected); setOpen(undefined) }
@@ -105,7 +113,7 @@ function Calendar({ tasks, waiting, error, engineer, onComplete }: {
             : selectedTasks.map((task) => <div className="hypothesis calendar-task" key={task.id}>
               <div className="calendar-task-top"><span>{localTime(task)} · {kindLabel(task)}</span><Badge tone={task.result ? 'green' : 'blue'}>{task.result ? 'Выполнена' : 'Назначена'}</Badge></div>
               <h3><button className="calendar-task-link" onClick={() => { setOpen(task); setFormError('') }}>{task.title}</button></h3>
-              <p>{task.office_name} · {task.address}</p><p>{task.reason}</p>
+              <p>{task.office_name} · {task.address}</p><p>{task.reason}</p>{reportedOutcome(task.result) && <p className="task-outcome">{reportedOutcome(task.result)}</p>}
             </div>)}
       </section>
     </div>
@@ -119,7 +127,12 @@ function Calendar({ tasks, waiting, error, engineer, onComplete }: {
         <div><dt>Что проверить</dt><dd>{open.instructions}</dd></div>
         {open.result && <div><dt>Результат</dt><dd>{open.result}</dd></div>}
       </dl>
-      {engineer && !open.result && <label>Результат работы<textarea name="notes" rows={3} required maxLength={1000} /></label>}
+      {engineer && !open.result && <>
+        <label>Исход выезда<select name="outcome" defaultValue="" required><option value="" disabled>Выберите исход</option>
+          {outcomes.map(outcome => <option key={outcome}>{outcome}</option>)}</select></label>
+        <label>Комментарий<textarea name="notes" rows={3} required maxLength={1000} /></label>
+        <label>Следующее действие (при необходимости)<input name="next" maxLength={1000} /></label>
+      </>}
       {formError && <p className="form-error" role="alert">{formError}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={() => setOpen(undefined)}>Закрыть</button>
         {engineer && !open.result && <button className="button button-primary" disabled={busy}>Сохранить результат</button>}</div>

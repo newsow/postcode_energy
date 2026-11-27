@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test'
+import { accounts, app, chooseOffice } from './fixtures'
+
+test('Доступы совмещают фильтры, сбрасывают выбор и сохраняют область отделения', async ({ page }) => {
+  let saved
+  await app(page, 'admin', (path, _, method, body) => {
+    if (method === 'PATCH' && path === '/accounts/u') { saved = body; return { json: accounts[0] } }
+  })
+  await page.goto('/access')
+  await page.getByLabel('Область доступа').selectOption({ label: 'Татарстан республика' })
+  await page.getByRole('combobox', { name: 'Роль', exact: true }).selectOption('operator')
+  await page.getByLabel('Поиск пользователей').fill('wrong')
+  await expect(page.getByText('Пользователи не найдены')).toBeVisible()
+  await page.getByRole('button', { name: 'Сбросить' }).click()
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await page.getByLabel('Область доступа').selectOption({ label: 'Казань 1' })
+  await page.getByRole('button', { name: 'Изменить доступ' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Роль').selectOption('office_manager')
+  await dialog.getByRole('button', { name: 'Изменить', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
+  await chooseOffice(page, 'Отделение', 'msk', '420202', 'Москва 1')
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(saved).toEqual({ role: 'office_manager', office_id: 'office-202', region_id: null })
+})
+
+for (const [role, path] of [['admin', '/settings'], ['regional_manager', '/offices']] as const) {
+  test('Поиск по адресу и типу в реестре ' + role, async ({ page }) => {
+    await app(page, role)
+    await page.goto(path)
+    if (role === 'admin') await page.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('rt')
+    else await expect(page.getByRole('combobox', { name: 'Регион', exact: true })).toHaveCount(0)
+    await page.getByLabel('Тип отделения').selectOption('village')
+    await page.getByLabel('Поиск отделения').fill('420201')
+    await expect(page.locator('tbody tr')).toHaveCount(1)
+    await expect(page.locator('tbody')).toContainText('Казань 201')
+    await page.getByLabel('Тип отделения').selectOption('city')
+    await expect(page.getByText('Отделения не найдены')).toBeVisible()
+    await page.getByRole('button', { name: 'Сбросить' }).click()
+    await page.getByLabel('Поиск отделения').fill('ул. Мира, 201')
+    if (role === 'admin') await page.getByRole('button', { name: 'Настроить карточку' }).click()
+    else await page.getByRole('link', { name: 'Казань 201' }).click()
+    await expect(page.getByRole('heading', { name: 'Казань 201', exact: true })).toBeVisible()
+  })
+}
+
+test('Инженер сохраняет исход и следующее действие, старый текстовый отчёт читается', async ({ page }) => {
+  let saved = ''
+  const task = { id: '1', kind: 'inspection', title: 'Проверить прибор', timezone: 'Europe/Moscow', due_at: '2026-11-28T10:00:00Z',
+    office_name: 'Казань 1', address: 'ул. Мира, 1', reason: 'Нет показаний', instructions: 'Осмотреть прибор' }
+  await app(page, 'engineer', (path, _, method, body) => {
+    if (path === '/work-tasks') return { json: [{ ...task, result: saved || null }, { ...task, id: '2', title: 'Выезд за пломбой', result: 'Пломбу установили.' }] }
+    if (method === 'PATCH' && path === '/work-tasks/1') { saved = (body as { result: string }).result; return { json: {} } }
+  })
+  await page.goto('/calendar')
+  await page.getByRole('button', { name: 'Проверить прибор' }).click()
+  await page.getByLabel('Исход выезда').selectOption('Устранить не удалось')
+  await page.getByLabel('Комментарий').fill('Нужна бригада.')
+  await page.getByLabel('Следующее действие').fill('Заменить счётчик')
+  await page.getByRole('button', { name: 'Сохранить результат' }).click()
+  await expect(page.getByText('Устранить не удалось', { exact: true })).toBeVisible()
+  expect(saved).toBe('Исход выезда: Устранить не удалось\nНужна бригада.\nСледующее действие: Заменить счётчик')
+  await page.getByRole('button', { name: 'Выезд за пломбой' }).click()
+  await expect(page.getByText('Пломбу установили.')).toBeVisible()
+})
+
+test('Сотруднику можно назначить отделение в конце реестра из 20 001 записи', async ({ page }) => {
+  let saved
+  const requests = await app(page, 'admin', (path, url, method, body) => {
+    if (path === '/accounts' && method === 'POST') { saved = body; return { json: {}, status: 201 } }
+    if (path === '/offices') {
+      expect(url.searchParams.get('region_id')).toBe('rt')
+      const offset = Number(url.searchParams.get('offset')), limit = Number(url.searchParams.get('limit'))
+      return { json: Array.from({ length: Math.min(20001 - offset, limit) }, (_, i) => ({
+        id: 'bulk-' + (offset + i), name: 'Отделение ' + (offset + i), postal_code: String(100000 + offset + i),
+        address: 'ул. Почтовая', region_id: 'rt',
+      })) }
+    }
+  })
+  await page.goto('/access')
+  await page.getByRole('button', { name: 'Добавить пользователя' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Логин').fill('new.operator')
+  await dialog.getByLabel('Пароль').fill('local-test-only')
+  await chooseOffice(page, 'Отделение', 'rt', '120000', 'Отделение 20000')
+  await dialog.getByRole('button', { name: 'Сохранить' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(saved).toMatchObject({ login: 'new.operator', role: 'operator', office_id: 'bulk-20000', region_id: null })
+  expect(requests.some(path => path.includes('offset=20000'))).toBe(true)
+})

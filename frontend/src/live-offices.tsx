@@ -1,10 +1,14 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
-import { apiMessage, decimalText, listAll, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
+import { apiMessage, decimalText, listAll, localMonthBounds, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
 import type { Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord, Session } from './backend'
 import { AnalysisFilters, AnalyticsPanel, loadPeriod, MonthFields, PeriodComparison, useAnalysisFilters } from './office-analysis'
-import { AppLink, Dialog, Empty, PageTitle, PanelHeading } from './ui'
+import { ComparisonHistory } from './ComparisonHistory'
+import { matchesOffice, OfficeFilters, OfficePicker, StatusFilter } from './OfficePicker'
+import { officeState, type MonitoringData } from './monitoring-data'
+import { usePages } from './list-search'
+import { AppLink, Breadcrumbs, Dialog, Empty, PageTitle, PanelHeading } from './ui'
 
 export function useDirectory(api: Api, region?: string) {
   const load = useCallback((signal: AbortSignal) => Promise.all([
@@ -17,30 +21,43 @@ export function useDirectory(api: Api, region?: string) {
 export function OfficeRegistry({ api, session }: { api: Api; session: Session }) {
   const [region, setRegion] = useState(session.region_id ?? '')
   const [search, setSearch] = useState('')
-  const result = useDirectory(api)
+  const [type, setType] = useState('')
+  const [status, setStatus] = useState('')
+  const filters = useAnalysisFilters(api)
+  const { resource, month, pending } = filters
+  const loadStatus = !!status && !pending
+  const assessment = useApiQuery(useCallback(async (signal: AbortSignal) => {
+    if (!loadStatus) return null
+    const params = new URLSearchParams({ resource, ...localMonthBounds(month), ...(region ? { region_id: region } : {}) })
+    return api<MonitoringData>('/monitoring?' + params, { signal })
+  }, [api, loadStatus, region, resource, month]))
+  const states = new Map(assessment?.data?.offices.map(row => [row.id, officeState(row)]))
+  const typeQuery = useApiQuery(useCallback((signal: AbortSignal) => listAll<NamedRecord>(api, '/office-types', signal), [api]))
+  const result = useDirectory(api, region || undefined)
   const [offices, regions] = result?.data ?? [[], []]
   const names = new Map(regions.map((item) => [item.id, item.name]))
   const needle = search.trim().toLocaleLowerCase('ru')
   const visible = offices.filter((office) => (!region || region === office.region_id) &&
-    [office.name, office.address, office.postal_code].some((value) => value?.toLocaleLowerCase('ru').includes(needle)))
+    (!type || office.office_type_id === type) && matchesOffice(office, needle) && (!status || status === (states.get(office.id) ?? 'unknown')))
+  const page = usePages(visible, [region, type, search, status, resource, month])
   const scoped = session.role === 'regional_manager'
   return <>
-    <PageTitle title="Отделения" context={scoped ? names.get(session.region_id ?? '') ?? 'Ваш регион' : 'Реестр почтовых отделений'} />
+    <PageTitle title="Отделения" context={scoped ? names.get(session.region_id ?? '') ?? 'Ваш регион' : 'Реестр почтовых отделений'}>{status && <AnalysisFilters filters={filters} />}</PageTitle>
     <section className="panel directory">
-      <div className="directory-filters live-directory-filters">
-        {!scoped && <label className="field-control">Регион<select value={region} onChange={(event) => setRegion(event.target.value)}>
-          <option value="">Все регионы</option>{regions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>}
-        <label className="field-control">Поиск отделения<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Название, адрес или индекс" /></label>
-      </div>
+      <OfficeFilters {...{ regions, region, type, search, setRegion, setType, setSearch }} types={typeQuery?.data ?? []} locked={scoped}
+        extra={<label className="field-control">Статус за месяц<StatusFilter value={status} change={setStatus} /></label>}
+        clearExtra={status ? () => setStatus('') : undefined} />
+      {!!typeQuery?.error && <p role="alert" className="panel-foot">{apiMessage(typeQuery.error)}</p>}
       <div className="directory-list" aria-label="Список отделений" tabIndex={0}>
-        {!result ? <p className="panel-foot" role="status">Загружаем отделения…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
+        {!result || !!status && (pending || !assessment) ? <p className="panel-foot" role="status">Загружаем отделения…</p>
+          : result.error || status && assessment?.error ? <p className="panel-foot" role="alert">{apiMessage(result.error ?? assessment?.error)}</p>
           : !offices.length ? <Empty title="Отделений пока нет" description="Отделения появятся здесь, когда администратор добавит их в реестр." />
-          : !visible.length ? <Empty title="Отделения не найдены" description="Проверьте выбранный регион или строку поиска." />
+          : !visible.length ? <Empty title="Отделения не найдены" description="Измените фильтры или строку поиска." />
           : <table className="data-table"><thead><tr><th>Отделение</th><th>Регион</th><th>Адрес</th></tr></thead><tbody>
-            {visible.map((office) => <tr key={office.id}><td><AppLink to={officeUrl(office.id)}>{office.name}</AppLink></td><td>{names.get(office.region_id) ?? '—'}</td><td>{office.address}</td></tr>)}
+            {page.rows.map((office) => <tr key={office.id}><td><AppLink to={officeUrl(office.id)} query={status ? { period: month, resource } : undefined}>{office.name}</AppLink></td><td>{names.get(office.region_id) ?? '—'}</td><td>{office.address}</td></tr>)}
           </tbody></table>}
       </div>
+      {(!status || assessment?.data) && page.controls}
     </section>
   </>
 }
@@ -72,7 +89,7 @@ function AssignWork({ api, office, initial, close, saved }: {
         <p>{office.name} · {office.address}</p>
         <label>Вид работы<select name="kind">{Object.entries(workKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
         <label>Название<input name="title" defaultValue={initial.instructions ? 'Проверка по аналитике' : ''} maxLength={200} required /></label>
-        <label>Инженер<select name="assignee_id" required>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
+        <label>Инженер<select name="assignee_id" defaultValue={engineers.length === 1 ? engineers[0].id : ''} required><option value="" disabled>Выберите инженера</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
         <label>Дата и время в отделении<input name="due_at" type="datetime-local" required /></label>
         <label>Причина<input name="reason" defaultValue={initial.reason} maxLength={1000} required /></label>
         <label>Что проверить<textarea name="instructions" defaultValue={initial.instructions} maxLength={1000} rows={3} required /></label>
@@ -113,20 +130,29 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
   const load = useCallback((signal: AbortSignal) => api<OfficeRecord>(officeUrl(officeId), { signal }), [api, officeId])
   const query = useApiQuery(load)
   const office = query?.data
-  const canAssign = session.role === 'regional_manager' || session.role === 'office_manager' && session.office_id === officeId
+  const canAssign = session.role === 'regional_manager' && session.region_id === office?.region_id || session.role === 'office_manager' && session.office_id === officeId
 
+  const regionId = office?.region_id
+  const regionName = useApiQuery(useCallback(async (signal: AbortSignal) => {
+    if (!regionId || session.role === 'office_manager') return null
+    const regions = await listAll<NamedRecord>(api, '/regions', signal)
+    return regions.find(row => row.id === regionId)?.name
+  }, [api, regionId, session.role]))
   if (!query) return <p role="status">Загружаем карточку отделения…</p>
   if (!office) return <section className="panel"><Empty title="Карточка недоступна" description={apiMessage(query.error)} /></section>
   return <>
-    {(session.role === 'network_manager' || session.role === 'regional_manager') && <div className="breadcrumbs">
-      <AppLink to="/offices">Отделения</AppLink><span>/</span><AppLink to={`/regions/${encodeURIComponent(office.region_id)}`}>Регион отделения</AppLink></div>}
+    <Breadcrumbs items={[
+      ...(session.role === 'network_manager' ? [{ label: 'Обзор сети', to: '/' }] : []),
+      ...(session.role !== 'office_manager' ? [{ label: regionName?.data ?? 'Регион отделения', to: '/regions/' + encodeURIComponent(office.region_id) }] : []),
+      { label: office.name },
+    ]} />
     <PageTitle title={office.name} context={office.address}>
       {tab === 'analysis' && <AnalysisFilters filters={filters} />}
+      {canAssign && <button className="button button-primary" onClick={() => setAction({ reason: '', instructions: '' })}>Назначить инженера</button>}
     </PageTitle>
     <div className="section-tabs" aria-label="Раздел карточки">
       <button aria-pressed={tab === 'analysis'} onClick={() => setTab('analysis')}>Аналитика</button>
       <button aria-pressed={tab === 'passport'} onClick={() => setTab('passport')}>Паспорт отделения</button>
-      {canAssign && <button className="button button-primary assign-work" onClick={() => setAction({ reason: '', instructions: '' })}>Назначить работу</button>}
     </div>
     {tab === 'analysis' && latest && !filters.availableMonths.includes(filters.month) &&
       <p className="notice">Доступный период — {monthLabel(latest)} <button className="button" onClick={() => filters.update('period', latest)}>Открыть</button></p>}
@@ -138,14 +164,16 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
   </>
 }
 
-export function LiveComparison({ api }: { api: Api }) {
-  const registry = useDirectory(api)
-  const [first, setFirst] = useState('')
-  const [second, setSecond] = useState('')
+export function LiveComparison({ api, regionId }: { api: Api; regionId?: string }) {
+  const registry = useApiQuery(useCallback((signal: AbortSignal) => listAll<NamedRecord>(api, '/regions', signal), [api]))
+  const [firstRecord, setFirst] = useState<OfficeRecord | null>(null)
+  const [secondRecord, setSecond] = useState<OfficeRecord | null>(null)
+  const first = firstRecord?.id ?? ''
+  const second = secondRecord?.id ?? ''
   const [mode, setMode] = useState<'offices' | 'months'>('offices')
   const [selectedOtherMonth, setOtherMonth] = useState('')
   const filters = useAnalysisFilters(api, first || undefined)
-  const [offices] = registry?.data ?? [[]]
+  const regions = registry?.data ?? []
   const earlier = filters.availableMonths.filter((month) => month < filters.month).at(-1)
   const otherMonth = selectedOtherMonth || earlier || filters.availableMonths.find((month) => month > filters.month) || filters.month
   const secondOffice = mode === 'months' ? first : second
@@ -157,29 +185,28 @@ export function LiveComparison({ api }: { api: Api }) {
     loadPeriod(api, secondOffice, filters.resource, secondMonth, signal),
   ]) : Promise.resolve(null), [active, api, first, filters.resource, filters.month, secondOffice, secondMonth])
   const comparison = useApiQuery(load)
-  const officeSelect = (label: string, id: string, change: (value: string) => void) => <label className="field-control">{label}
-    <select aria-label={label} value={id} onChange={(event) => change(event.target.value)}><option value="">Выберите отделение</option>
-      {offices.map((office) => <option key={office.id} value={office.id}>{office.name}{office.postal_code ? ` · ${office.postal_code}` : ''}</option>)}</select></label>
-  const names = new Map(offices.map((office) => [office.id, office.name]))
   const backwards = mode === 'months' && secondMonth < filters.month
 
   return <>
-    <PageTitle title="Сравнение" context="Сравните два отделения за один месяц или два месяца одного отделения." />
+    <PageTitle title="Сравнение" />
     <div className="section-tabs" aria-label="Вид сравнения">
       <button aria-pressed={mode === 'offices'} onClick={() => setMode('offices')}>По отделениям</button>
       <button aria-pressed={mode === 'months'} onClick={() => setMode('months')}>По месяцам</button>
     </div>
     <section className="panel panel-body comparison-controls">
       {registry?.error ? <p role="alert">{apiMessage(registry.error)}</p> : !registry ? <p role="status">Загружаем отделения…</p>
-        : !offices.length ? <Empty title="Отделений пока нет" description="Сравнение станет доступно после добавления отделений в реестр." />
-          : <><div className="filters live-filters">{officeSelect(mode === 'offices' ? 'Первое отделение' : 'Отделение', first, setFirst)}
-            {mode === 'offices' && officeSelect('Второе отделение', second, setSecond)}</div>
+        : !regions.length ? <p>В реестре пока нет регионов.</p>
+          : <><div className="compare-pickers"><OfficePicker api={api} label={mode === 'offices' ? 'Первое отделение' : 'Отделение'} regions={regions}
+              lockedRegion={regionId} office={firstRecord} change={setFirst} />
+            {mode === 'offices' && <OfficePicker api={api} label="Второе отделение" regions={regions}
+              lockedRegion={regionId} office={secondRecord} change={setSecond} />}</div>
           <AnalysisFilters filters={filters} />
           {mode === 'months' && <div className="filters live-filters"><MonthFields month={otherMonth} onChange={setOtherMonth} label="сравнения" /></div>}
           {first && secondOffice && same && <p>Выберите разные {mode === 'months' ? 'месяцы' : 'отделения'}.</p>}</>}
     </section>
+    {active && firstRecord && secondRecord && mode === 'offices' && <ComparisonHistory {...{ api, first: firstRecord, second: secondRecord, resource: filters.resource, month: filters.month }} />}
     {active && (comparison?.data ? <PeriodComparison results={backwards ? [...comparison.data].reverse() : comparison.data} chronological={mode === 'months'} labels={mode === 'months'
-      ? (backwards ? [secondMonth, filters.month] : [filters.month, secondMonth]).map(monthLabel) : [names.get(first) ?? '', names.get(secondOffice) ?? '']}
+      ? (backwards ? [secondMonth, filters.month] : [filters.month, secondMonth]).map(monthLabel) : [firstRecord!.name, secondRecord!.name]}
       resource={filters.resource} title="Показатели рядом" /> : <p role="status">Загружаем данные для сравнения…</p>)}
   </>
 }

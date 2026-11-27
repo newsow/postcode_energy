@@ -76,6 +76,9 @@ export interface AnalyticsResult {
 }
 
 export interface Consumption {
+  data_status: 'complete' | 'partial' | 'unavailable' | 'not_applicable'
+  status_reasons: string[]
+  intervals: { measurement_scope: string; include_in_total: boolean }[]
   consumption: Decimal
   known_consumption: Decimal
   unit: string

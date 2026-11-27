@@ -5,18 +5,26 @@ import { Link, useLocation } from 'react-router-dom'
 
 export function AppLink({ to, query, ...props }: Omit<ComponentProps<typeof Link>, 'to'> & { to: string; query?: Record<string, string> }) {
   const { search } = useLocation()
-  const params = new URLSearchParams(search)
+  const current = new URLSearchParams(search)
+  const params = new URLSearchParams()
+  for (const key of ['period', 'resource']) if (current.has(key)) params.set(key, current.get(key)!)
   for (const [key, value] of Object.entries(query ?? {})) params.set(key, value)
   return <Link to={{ pathname: to, search: params.toString() }} {...props} />
+}
+
+export function Breadcrumbs({ items }: { items: { label: string; to?: string; action?: () => void }[] }) {
+  return <nav aria-label="Хлебные крошки"><ol className="breadcrumbs">{items.map((item, i) => <li key={i}>
+    {item.to ? <AppLink to={item.to}>{item.label}</AppLink> : item.action ? <button type="button" onClick={item.action}>{item.label}</button> : <span aria-current="page">{item.label}</span>}
+  </li>)}</ol></nav>
 }
 
 export function Badge({ tone, children }: { tone: 'red' | 'yellow' | 'green' | 'gray' | 'blue'; children: ReactNode }) {
   return <span className={`badge badge--${tone}`}>{children}</span>
 }
 
-export function PageTitle({ title, context, children }: { title: string; context: string; children?: ReactNode }) {
+export function PageTitle({ title, context, children }: { title: string; context?: string; children?: ReactNode }) {
   return <div className="page-title">
-    <div><h1>{title}</h1><p>{context}</p></div>
+    <div><h1>{title}</h1>{context && <p>{context}</p>}</div>
     {children && <div className="page-actions">{children}</div>}
   </div>
 }
@@ -26,7 +34,7 @@ export interface Metric { label: string; value: string | number; hint?: string; 
 export function Summary({ metrics }: { metrics: Metric[] }) {
   return <dl className="summary" aria-label="Сводные показатели">
     {metrics.map(({ label, value, hint, note, id }) => <div key={label} className="metric">
-      <dt>{label}</dt><dd data-testid={id}>{value}</dd>
+      <dt>{label}</dt><dd data-testid={id} data-missing={value === 'Нет оценки' || value === 'Нет данных'}>{value}</dd>
       {hint && <dd className="metric-hint">{hint}</dd>}
       {note}
     </div>)}
