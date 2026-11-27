@@ -93,7 +93,7 @@ def allow_reading_write(user):
 
 
 def office_scope(query, user):
-    if user["role"] == "admin":
+    if user["role"] in {"admin", "network_manager"}:
         return query
     if user["role"] == "regional_manager":
         return query.where(offices.c.region_id == user["region_id"])

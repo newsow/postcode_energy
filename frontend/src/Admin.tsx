@@ -1,0 +1,282 @@
+import { useCallback, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { accountRoles, ApiError, apiMessage, listAll, officeTime, officeUrl, unitLabel, useApiQuery } from './backend'
+import type { Account, Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord } from './backend'
+import { resources } from './format'
+import { Dialog, Empty, PageTitle, PanelHeading } from './ui'
+
+const scopeName = (account: Account, offices: OfficeRecord[], regions: NamedRecord[]) =>
+  offices.find((entry) => entry.id === account.office_id)?.name ?? regions.find((entry) => entry.id === account.region_id)?.name
+  ?? (account.office_id || account.region_id ? 'Нет записи в реестре' : 'Вся система')
+
+function AdminForm({ title, onClose, onSave, children, submit = 'Сохранить' }: {
+  title: string; onClose: () => void; onSave: (values: FormData) => Promise<unknown>; children: ReactNode; submit?: string
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try { await onSave(new FormData(event.currentTarget)); onClose() }
+    catch (problem) { setError(apiMessage(problem)) }
+    finally { setBusy(false) }
+  }
+  return <Dialog title={title} onClose={onClose}><form className="form" onSubmit={save}>
+    {children}{error && <p className="form-error" role="alert">{error}</p>}
+    <div className="dialog-actions"><button type="button" className="button" onClick={onClose}>Отмена</button>
+      <button className="button button-primary" disabled={busy}>{submit}</button></div>
+  </form></Dialog>
+}
+
+const post = (api: Api, path: string, payload: Record<string, unknown>, method = 'POST') =>
+  api(path, { method, body: JSON.stringify(payload) })
+
+export function AdminAccounts({ api }: { api: Api }) {
+  const [editing, setEditing] = useState<Account | 'new' | null>(null)
+  const [role, setRole] = useState<Account['role']>('operator')
+  const [version, setVersion] = useState(0)
+  const load = useCallback((signal: AbortSignal) => {
+    void version
+    return Promise.all([listAll<Account>(api, '/accounts', signal), listAll<OfficeRecord>(api, '/offices', signal), listAll<NamedRecord>(api, '/regions', signal)])
+  }, [api, version])
+  const result = useApiQuery(load)
+  const [accounts, offices, regions] = result?.data ?? [[], [], []]
+  const officeRole = role === 'operator' || role === 'office_manager'
+  const regionRole = role === 'regional_manager' || role === 'engineer'
+  const existing = editing !== 'new' && editing ? editing : undefined
+
+  async function save(values: FormData) {
+    const scope = { role, office_id: values.get('office_id'), region_id: values.get('region_id') }
+    if (existing) await post(api, '/accounts/' + existing.id, scope, 'PATCH')
+    else await post(api, '/accounts', { ...scope, login: values.get('login'), password: values.get('password') })
+    setVersion((value) => value + 1)
+  }
+
+  return <>
+    <PageTitle title="Доступы" context="Создавайте учётные записи и назначайте роли.">
+      <button className="button button-primary" onClick={() => { setRole('operator'); setEditing('new') }}>Добавить пользователя</button>
+    </PageTitle>
+    <section className="panel"><PanelHeading title="Пользователи" />
+      {!result ? <p className="panel-foot" role="status">Загружаем пользователей…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
+        : <div className="table-scroll"><table className="data-table"><thead><tr><th>Логин</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
+          <tbody>{accounts.map((account) => <tr key={account.id}><td>{account.login}</td><td>{accountRoles[account.role]}</td>
+            <td>{scopeName(account, offices, regions)}</td><td><button className="button" onClick={() => { setRole(account.role); setEditing(account) }}>Изменить доступ</button></td></tr>)}</tbody></table></div>}
+    </section>
+    {editing && <AdminForm title={existing ? `Доступ · ${existing.login}` : 'Новый пользователь'} onClose={() => setEditing(null)} onSave={save}>
+      {!existing && <><label>Логин<input name="login" maxLength={80} required /></label><label>Пароль<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label></>}
+      <label>Роль<select name="role" value={role} onChange={(event) => setRole(event.target.value as Account['role'])}>
+        {Object.entries(accountRoles).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
+      {officeRole && <label>Отделение<select name="office_id" defaultValue={existing?.office_id ?? ''} required><option value="">Выберите отделение</option>
+        {offices.map((office) => <option value={office.id} key={office.id}>{office.name}</option>)}</select></label>}
+      {regionRole && <label>Регион<select name="region_id" defaultValue={existing?.region_id ?? ''} required><option value="">Выберите регион</option>
+        {regions.map((region) => <option value={region.id} key={region.id}>{region.name}</option>)}</select></label>}
+      {(officeRole && !offices.length || regionRole && !regions.length) && <p>Сначала добавьте {officeRole ? 'отделение' : 'регион'} в разделе «Карточки отделений».</p>}
+    </AdminForm>}
+  </>
+}
+
+const sections = [
+  { title: 'Отделения', path: '/offices' },
+  { title: 'Поля паспорта', path: '/office-fields' },
+  { title: 'Регионы', path: '/regions' },
+  { title: 'Типы отделений', path: '/office-types' },
+  { title: 'Ресурсы', path: '/resources' },
+] as const
+type Catalog = (typeof sections)[number]['path']
+const fieldKinds = { text: 'Текст', number: 'Число', date: 'Дата' } as const
+type CatalogEntry = NamedRecord & { kind?: FieldDefinition['kind'] }
+type Connection = { id: string; resource_id: string }
+
+function OfficeSettings({ api, office, close }: { api: Api; office: OfficeRecord; close: () => void }) {
+  const [mode, setMode] = useState<'profile' | 'values' | 'meter' | null>(null)
+  const [profile, setProfile] = useState(office)
+  const [status, setStatus] = useState('')
+  const [version, setVersion] = useState(0)
+  const load = useCallback((signal: AbortSignal) => {
+    void version
+    return Promise.all([
+      listAll<FieldDefinition>(api, '/office-fields', signal),
+      api<FieldValues>(officeUrl(office.id) + '/field-values', { signal }),
+      listAll<NamedRecord>(api, '/resources', signal),
+      listAll<Connection>(api, `/office-resources?${new URLSearchParams({ office_id: office.id })}`, signal),
+      listAll<{ id: string; serial_number: string }>(api, `/meters?${new URLSearchParams({ office_id: office.id })}`, signal),
+    ])
+  }, [api, office.id, version])
+  const query = useApiQuery(load)
+  const [definitions, values, resources, connections, meters] = query?.data ?? [[], {} as FieldValues, [], [], []]
+
+  async function save(form: FormData) {
+    if (mode === 'profile') {
+      const values = officeValues(form, profile)
+      const updated = await api<OfficeRecord>(officeUrl(office.id), { method: 'PATCH', body: JSON.stringify(values) })
+      setProfile(updated)
+      setStatus('Паспорт сохранён.')
+    } else if (mode === 'values') {
+      const fields = Object.fromEntries(definitions.flatMap((definition) => {
+        const value = String(form.get(definition.id) ?? '').trim()
+        return value ? [[definition.id, definition.kind === 'number' ? Number(value) : value]] : []
+      }))
+      await post(api, officeUrl(office.id) + '/field-values', fields, 'PUT')
+      setStatus('Поля паспорта сохранены.')
+    } else {
+      const resourceId = String(form.get('resource'))
+      let connection = connections.find((row) => row.resource_id === resourceId)
+      if (!connection) {
+        try {
+          connection = await api<Connection>('/office-resources', { method: 'POST', body: JSON.stringify({ office_id: office.id, resource_id: resourceId }) })
+        } catch (problem) {
+          if (!(problem instanceof ApiError && problem.status === 409)) throw problem
+          connection = (await listAll<Connection>(api, `/office-resources?${new URLSearchParams({ office_id: office.id })}`, new AbortController().signal))
+            .find((row) => row.resource_id === resourceId)
+          if (!connection) throw problem
+        }
+      }
+      const scope = form.get('scope')
+      await post(api, '/meters', {
+        office_resource_id: connection.id, serial_number: form.get('serial_number'), active_from: officeTime(`${form.get('active_from')}T00:00`, office.timezone),
+        measurement_scope: scope, include_in_total: scope === 'office', heat_load_type: resourceId === 'heat' ? form.get('heat_load_type') : 'unknown',
+      })
+      setStatus('Счётчик добавлен.')
+    }
+  }
+
+  const [resource, setResource] = useState('')
+  function reload() { setVersion((value) => value + 1) }
+  return <>
+    <section className="panel">
+      <PanelHeading title={profile.name} subtitle={profile.address} end={<button className="button" onClick={close}>К списку</button>} />
+      {status && <p className="notice" role="status">{status}</p>}
+      {!query ? <p className="panel-foot" role="status">Загружаем паспорт…</p> : query.error ? <p className="panel-foot" role="alert">{apiMessage(query.error)}</p>
+        : <div className="panel-body admin-office-summary">
+          <dl className="passport-fields">
+            {definitions.map((field) => <div key={field.id}><dt>{field.name}</dt><dd>{values[field.id] ?? 'Не заполнено'}</dd></div>)}
+          </dl>
+          <button className="button" onClick={() => { setStatus(''); setMode('profile') }}>Изменить паспорт</button>
+          {!!definitions.length && <button className="button" onClick={() => { setStatus(''); setMode('values') }}>Заполнить поля</button>}
+          {!definitions.length && <p>Чтобы добавить свои сведения в паспорт, сначала создайте поля паспорта.</p>}
+        </div>}
+    </section>
+    <section className="panel"><PanelHeading title="Счётчики" end={<button className="button" disabled={!resources.length} onClick={() => { setStatus(''); setResource(resources[0]?.id ?? ''); setMode('meter') }}>Добавить счётчик</button>} />
+      {!meters.length ? <p className="panel-foot">{resources.length ? 'Счётчиков пока нет. Они нужны оператору для ввода показаний.' : 'Сначала добавьте ресурс в справочник.'}</p>
+        : <ul className="admin-meter-list">{meters.map((meter) => <li key={meter.id}>{meter.serial_number}</li>)}</ul>}</section>
+    {mode === 'meter' && <AdminForm title="Новый счётчик" onSave={save} onClose={() => { setMode(null); reload() }}>
+      <label>Ресурс<select name="resource" value={resource} onChange={(event) => setResource(event.target.value)} required>
+        {resources.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Заводской номер<input name="serial_number" maxLength={100} required /></label>
+      <label>Дата начала учёта<input name="active_from" type="date" required /></label>
+      <label>Что учитывает счётчик<select name="scope"><option value="office">Только отделение</option><option value="building">Всё здание</option></select></label>
+      {resource === 'heat' && <label>Тепловая нагрузка<select name="heat_load_type"><option value="heating">Только отопление</option><option value="heating_and_dhw">Отопление и горячая вода</option><option value="unknown">Пока неизвестно</option></select></label>}
+    </AdminForm>}
+    {mode === 'profile' && <AdminForm title="Паспорт отделения" onSave={save} onClose={() => setMode(null)}>
+      <OfficeIdentity office={profile} /><OfficeDetailsFields office={profile} />
+    </AdminForm>}
+    {mode === 'values' && <AdminForm title="Дополнительные сведения" onSave={save} onClose={() => { setMode(null); reload() }}>
+      {definitions.map((field) => <label key={field.id}>{field.name}<input name={field.id}
+        type={field.kind === 'number' ? 'number' : field.kind} step={field.kind === 'number' ? 'any' : undefined}
+        maxLength={field.kind === 'text' ? 2000 : undefined} defaultValue={values[field.id] ?? ''} /></label>)}
+    </AdminForm>}
+  </>
+}
+
+export function AdminCatalog({ api }: { api: Api }) {
+  const [active, setActive] = useState<Catalog>('/offices')
+  const [open, setOpen] = useState<OfficeRecord | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [preset, setPreset] = useState('heat')
+  const [version, setVersion] = useState(0)
+  const load = useCallback((signal: AbortSignal) => {
+    void version
+    return listAll<CatalogEntry | OfficeRecord>(api, active, signal)
+  }, [api, active, version])
+  const result = useApiQuery(load)
+  const lookups = useCallback((signal: AbortSignal) => {
+    void version
+    return Promise.all([listAll<NamedRecord>(api, '/regions', signal), listAll<NamedRecord>(api, '/office-types', signal)])
+  }, [api, version])
+  const options = useApiQuery(lookups)
+  const [regions, types] = options?.data ?? [[], []]
+  const entries = result?.data ?? []
+  const officeEntries = entries as OfficeRecord[]
+  const title = sections.find((row) => row.path === active)?.title ?? ''
+
+  async function save(form: FormData) {
+    const raw = Object.fromEntries(form)
+    if (active === '/offices') {
+      await post(api, active, officeValues(form))
+    } else if (active === '/resources' && preset !== 'custom') {
+      const fixed = { heat: { name: 'Отопление', unit: 'Gcal' }, electricity: { name: 'Электричество', unit: 'kWh' }, water: { name: 'Вода', unit: 'm3' } }
+      await post(api, active, { id: preset, ...fixed[preset as keyof typeof fixed] })
+    } else {
+      await post(api, active, raw)
+    }
+    setVersion((value) => value + 1)
+  }
+
+  return <>
+    <PageTitle title="Карточки отделений" context="Создавайте отделения, настраивайте поля их паспорта и подключайте счётчики." />
+    <div className="section-tabs" aria-label="Настройка карточек">{sections.map((row) => <button key={row.path} aria-pressed={active === row.path}
+      onClick={() => { setOpen(null); setActive(row.path) }}>{row.title}</button>)}</div>
+    {open ? <OfficeSettings key={open.id} api={api} office={open} close={() => { setOpen(null); setVersion((value) => value + 1) }} /> : <section className="panel">
+      <PanelHeading title={title} subtitle={active === '/office-fields' ? 'Дополнительные поля появятся в паспорте каждого отделения.' : undefined}
+        end={<button className="button button-primary" onClick={() => setAdding(true)}>Добавить</button>} />
+      {!result ? <p className="panel-foot" role="status">Загружаем список…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
+        : !entries.length ? <Empty title="Список пока пуст" description={active === '/offices'
+          ? 'Сначала добавьте регион и тип отделения. Затем создайте карточку и подключите счётчики.'
+          : 'Нажмите «Добавить», чтобы создать первую запись.'} />
+          : active === '/offices' ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Отделение</th><th>Адрес</th><th>Действие</th></tr></thead>
+            <tbody>{officeEntries.map((office) => <tr key={office.id}><td>{office.name}</td><td>{office.address}</td>
+              <td><button className="button" onClick={() => setOpen(office)}>Настроить карточку</button></td></tr>)}</tbody></table></div>
+            : <dl className="passport-fields">{(entries as CatalogEntry[]).map((entry) => <div key={entry.id}><dt>{entry.name}</dt>
+              {(entry.unit || entry.kind) && <dd>{entry.unit ? unitLabel(entry.unit) : entry.kind ? fieldKinds[entry.kind] : ''}</dd>}</div>)}</dl>}
+    </section>}
+    {adding && <AdminForm title={active === '/offices' ? 'Новое отделение' : 'Новая запись'} onClose={() => setAdding(false)} onSave={save}>
+      {active === '/offices' ? <>
+        {(!regions.length || !types.length) && <p>Чтобы создать отделение, добавьте регион и тип отделения.</p>}
+        <OfficeIdentity />
+        <label>Регион<select name="region_id" required><option value="">Выберите регион</option>{regions.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
+        <label>Тип<select name="office_type_id" required><option value="">Выберите тип</option>{types.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}</select></label>
+        <label>Часовой пояс<select name="timezone" defaultValue="Europe/Moscow">
+          {['Europe/Kaliningrad', 'Europe/Moscow', 'Europe/Samara', 'Asia/Yekaterinburg', 'Asia/Omsk', 'Asia/Novosibirsk',
+            'Asia/Irkutsk', 'Asia/Yakutsk', 'Asia/Vladivostok', 'Asia/Magadan', 'Asia/Kamchatka'].map((zone, index) =>
+            <option key={zone} value={zone}>{`UTC+${index + 2} · ${['Калининград', 'Москва', 'Самара', 'Екатеринбург', 'Омск', 'Новосибирск', 'Иркутск', 'Якутск', 'Владивосток', 'Магадан', 'Камчатка'][index]}`}</option>)}
+        </select></label>
+        <OfficeDetailsFields />
+      </> : <>
+        {active === '/resources' && <label>Ресурс<select value={preset} onChange={(event) => setPreset(event.target.value)}>
+          {Object.entries(resources).map(([id, row]) => <option key={id} value={id}>{row.name}</option>)}<option value="custom">Другой ресурс</option>
+        </select></label>}
+        {(active !== '/resources' || preset === 'custom') && <label>Название<input name="name" maxLength={200} required /></label>}
+        {active === '/office-fields' && <label>Тип значения<select name="kind">{Object.entries(fieldKinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+        {active === '/resources' && preset === 'custom' && <label>Единица измерения<input name="unit" maxLength={32} required /></label>}
+      </>}
+    </AdminForm>}
+  </>
+}
+
+function officeValues(form: FormData, office?: OfficeRecord) {
+  const values = Object.fromEntries([...form].map(([key, value]) => [key, String(value).trim() || null]))
+  const source = office?.heated_area_m2 != null && Number(office.heated_area_m2) === Number(values.heated_area_m2)
+    ? office.heated_area_source : 'observed'
+  return { ...values, heated_area_source: values.heated_area_m2 == null ? null : source }
+}
+
+function OfficeIdentity({ office }: { office?: OfficeRecord }) {
+  return <>
+    <label>Название<input name="name" maxLength={200} defaultValue={office?.name} required /></label>
+    <label>Адрес<input name="address" maxLength={500} defaultValue={office?.address} required /></label>
+    <label>Почтовый индекс<input name="postal_code" maxLength={32} defaultValue={office?.postal_code ?? ''} /></label>
+  </>
+}
+
+function OfficeDetailsFields({ office }: { office?: OfficeRecord }) {
+  return <>
+    <div className="admin-form-grid">
+      <label>Общая площадь, м²<input name="area_m2" type="number" min="0" step="any" defaultValue={office?.area_m2 ?? ''} /></label>
+      <label>Отапливаемая площадь, м²<input name="heated_area_m2" type="number" min="0" step="any" defaultValue={office?.heated_area_m2 ?? ''} /></label>
+      <label>Широта<input name="latitude" type="number" min="-90" max="90" step="any" defaultValue={office?.latitude ?? ''} /></label>
+      <label>Долгота<input name="longitude" type="number" min="-180" max="180" step="any" defaultValue={office?.longitude ?? ''} /></label>
+    </div>
+    <label>Режим работы<input name="work_schedule" maxLength={2000} defaultValue={office?.work_schedule ?? ''} /></label>
+  </>
+}

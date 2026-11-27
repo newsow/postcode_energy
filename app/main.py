@@ -6,16 +6,16 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
-from app import accounting, analytics, auth, reference, registry
+from app import accounting, analytics, auth, monitoring, reference, registry, workspaces
 from app.db import engine
 
 app = FastAPI(title="Postcode Energy API", version="0.1.0")
 origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
 app.add_middleware(
     CORSMiddleware, allow_origins=[origin.strip() for origin in origins.split(",") if origin.strip()],
-    allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"],
 )
-for router in (auth.router, registry.router, reference.router, accounting.router, analytics.router):
+for router in (auth.router, registry.router, reference.router, accounting.router, analytics.router, monitoring.router, workspaces.router):
     dependencies = [] if router is auth.router else [Depends(auth.require_credentials)]
     app.include_router(router, prefix="/api/v1", dependencies=dependencies, responses={
         401: {"description": "A valid bearer token is required"},

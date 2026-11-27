@@ -53,7 +53,7 @@ def history_key(row):
     return row["office_id"], row["resource"], season
 
 
-def predict(rows):
+def reference_data(rows):
     own_history = defaultdict(list)
     pool = defaultdict(list)
     for row in rows:
@@ -63,13 +63,27 @@ def predict(rows):
             own_history[history_key(row)].append(row["consumption"] / row["days"])
         elif row["split"] == "reference":
             pool[row["resource"], row["month"], row["unit"], row["measurement_scope"]].append(row)
+    return own_history, pool
 
+
+def peer_reference(row, model, candidates):
+    resource = row["resource"]
+    denominator = "area_m2" if resource == "electricity" else "workdays"
+    ranked = sorted((distance(resource, model, row, peer), peer["office_id"], peer)
+                    for peer in candidates if peer["office_id"] != row["office_id"])
+    peers = [peer for score, _, peer in ranked[:MAX_PEERS] if score <= DISTANCE_LIMIT]
+    if len(peers) < MIN_PEERS:
+        return None, len(peers)
+    return median(peer["consumption"] / peer[denominator] for peer in peers) * row[denominator], len(peers)
+
+
+def predict(rows):
+    own_history, pool = reference_data(rows)
     predictions = []
     for row in rows:
         if row["split"] == "reference" or not row["month"].startswith("2025"):
             continue
         resource = row["resource"]
-        denominator = "area_m2" if resource == "electricity" else "workdays"
         previous = own_history[history_key(row)]
         minimum = 2 if resource == "electricity" else 3
         for model in MODELS[resource]:
@@ -80,12 +94,7 @@ def predict(rows):
                         expected = median(previous) * row["days"]
                 else:
                     candidates = pool[resource, row["month"], row["unit"], row["measurement_scope"]]
-                    ranked = sorted((distance(resource, model, row, peer), peer["office_id"], peer)
-                                    for peer in candidates if peer["office_id"] != row["office_id"])
-                    peers = [peer for score, _, peer in ranked[:MAX_PEERS] if score <= DISTANCE_LIMIT]
-                    peer_count = len(peers)
-                    if peer_count >= MIN_PEERS:
-                        expected = median(peer["consumption"] / peer[denominator] for peer in peers) * row[denominator]
+                    expected, peer_count = peer_reference(row, model, candidates)
             residual = row["consumption"] / expected - 1 if expected else None
             predictions.append({"office_id": row["office_id"], "resource": resource, "month": row["month"],
                                 "split": row["split"], "model": model, "peer_count": peer_count,

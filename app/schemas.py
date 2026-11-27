@@ -9,7 +9,7 @@ Id = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Quantity = Annotated[Decimal, Field(ge=0, max_digits=20, decimal_places=6)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
-Role = Literal["admin", "operator", "office_manager", "engineer", "regional_manager"]
+Role = Literal["admin", "network_manager", "operator", "office_manager", "engineer", "regional_manager"]
 DataStatus = Literal["complete", "partial", "unavailable", "not_applicable"]
 Source = Literal["manual", "synthetic", "file", "device", "reconstruction"]
 Quality = Literal["observed", "missing", "imputed", "rejected"]

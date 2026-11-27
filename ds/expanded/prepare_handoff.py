@@ -57,7 +57,7 @@ def source_for(export, observation):
     return source
 
 
-def payload(source, observation, own, bounds, calculated_at):
+def payload(source, observation, own, bounds, calculated_at, model_version=MODEL_VERSION):
     actual = Decimal(source["consumption"])
     expected = number(own["expected"])
     lower, upper = (number(max(Decimal(0), expected * (1 + offset))) for offset in bounds)
@@ -65,13 +65,13 @@ def payload(source, observation, own, bounds, calculated_at):
     reasons = ["above_expected_range"] if own["alert"] else []
     if actual < lower:
         reasons.append("below_expected_range")
-    return {"office_id": OFFICE_ID, "resource": source["resource"], "unit": source["unit"], "timezone": ZONE,
+    return {"office_id": source["office_id"], "resource": source["resource"], "unit": source["unit"], "timezone": source["timezone"],
             "period_start": observation["period_start"], "period_end_exclusive": observation["period_end_exclusive"],
             "actual_consumption": str(actual), "expected_consumption": str(expected),
             "expected_consumption_lower": str(lower), "expected_consumption_upper": str(upper),
-            "deviation_consumption": str(delta), "deviation_pct": str(number(100 * delta / expected, "0.01")),
+            "deviation_consumption": str(delta), "deviation_pct": str(number(100 * delta / expected, "0.01")) if expected else None,
             "data_status": "complete", "analysis_status": "review_required" if reasons else "within_expected",
-            "status_reasons": reasons, "hypotheses": [], "model_type": "basic", "model_version": MODEL_VERSION,
+            "status_reasons": reasons, "hypotheses": [], "model_type": "basic", "model_version": model_version,
             "input_version": source["input_version"], "calculated_at": calculated_at}
 
 

@@ -1,0 +1,210 @@
+"""Administration and work assignments for the authenticated workspaces."""
+
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import AwareDatetime, Field
+from sqlalchemy import and_, delete, select
+from sqlalchemy.dialects.postgresql import insert
+
+from app.auth import Admin, Db, User, hasher, office_scope
+from app.records import add, change, get_row, office_row
+from app.registry import Limit, Offset
+from app.schemas import Id, Input, Name, Named, Reason, Role
+from app.tables import maintenance_tasks, office_field_values, office_fields, offices, sessions, users
+
+router = APIRouter(tags=["workspaces"])
+
+
+class Access(Input):
+    role: Role
+    office_id: Id | None = None
+    region_id: Id | None = None
+
+
+class AccountNew(Access):
+    login: Name = Field(max_length=80)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class Account(Access):
+    id: Id
+    login: str
+
+
+account_columns = (users.c.id, users.c.login, users.c.role, users.c.office_id, users.c.region_id)
+
+
+@router.get("/accounts")
+def accounts(db: Db, user: Admin, limit: Limit = 50, offset: Offset = 0) -> list[Account]:
+    return db.execute(select(*account_columns).order_by(users.c.login).limit(limit).offset(offset)).mappings().all()
+
+
+def access_values(body):
+    values = body.model_dump(include={"role", "office_id", "region_id"})
+    if body.role in {"operator", "office_manager"}:
+        valid = body.office_id and not body.region_id
+    elif body.role in {"regional_manager", "engineer"}:
+        valid = body.region_id and not body.office_id
+    else:
+        valid = not body.office_id and not body.region_id
+    if not valid:
+        raise HTTPException(422, "Select the scope required by this role")
+    return values
+
+
+@router.post("/accounts", status_code=201)
+def create_account(body: AccountNew, db: Db, user: Admin) -> Account:
+    row = add(db, users, dict(access_values(body), login=body.login, password_hash=hasher.hash(body.password)))
+    return {column.name: row[column.name] for column in account_columns}
+
+
+@router.patch("/accounts/{account_id}")
+def edit_access(account_id: Id, body: Access, db: Db, user: Admin) -> Account:
+    if account_id == user["id"]:
+        raise HTTPException(403, "You cannot change your own access")
+    row = change(db, users, account_id, access_values(body))
+    db.execute(delete(sessions).where(sessions.c.user_id == account_id))
+    return {column.name: row[column.name] for column in account_columns}
+
+
+class OfficeField(Named):
+    kind: Literal["text", "number", "date"]
+
+
+class OfficeFieldResult(OfficeField):
+    id: Id
+
+
+@router.get("/office-fields")
+def field_definitions(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[OfficeFieldResult]:
+    return db.execute(select(office_fields).order_by(office_fields.c.name).limit(limit).offset(offset)).mappings().all()
+
+
+@router.post("/office-fields", status_code=201)
+def create_field(body: OfficeField, db: Db, user: Admin) -> OfficeFieldResult:
+    return add(db, office_fields, body.model_dump())
+
+
+@router.get("/offices/{office_id}/field-values")
+def get_field_values(office_id: Id, db: Db, user: User) -> dict[str, str | int | float]:
+    office_row(db, user, office_id)
+    return db.scalar(select(office_field_values.c["values"]).where(office_field_values.c.office_id == office_id)) or {}
+
+
+@router.put("/offices/{office_id}/field-values")
+def set_field_values(office_id: Id, body: dict[Id, str | int | float], db: Db, user: Admin) -> dict[str, str | int | float]:
+    office_row(db, user, office_id, lock=True, active=True)
+    definitions = dict(db.execute(select(office_fields.c.id, office_fields.c.kind)).all())
+    for key, value in body.items():
+        kind = definitions.get(key)
+        if kind == "number" and isinstance(value, (float, int)):
+            continue
+        if kind == "text" and isinstance(value, str) and 0 < len(value) <= 2000:
+            continue
+        if kind == "date" and isinstance(value, str):
+            try:
+                if datetime.strptime(value, "%Y-%m-%d").date().isoformat() == value:
+                    continue
+            except ValueError:
+                pass
+        raise HTTPException(422, "Invalid office field value")
+    statement = insert(office_field_values).values(office_id=office_id, values=body)
+    db.execute(statement.on_conflict_do_update(index_elements=[office_field_values.c.office_id], set_={"values": body}))
+    return body
+
+
+class TaskInput(Input):
+    office_id: Id
+    assignee_id: Id
+    kind: Literal["inspection", "meter_check", "maintenance"]
+    title: Name
+    reason: Reason
+    instructions: Reason
+    due_at: datetime
+
+
+class TaskResult(Input):
+    result: Reason
+
+
+class WorkTask(TaskInput):
+    id: Id
+    due_at: AwareDatetime
+    status: str
+    result: str | None
+    office_name: str
+    address: str
+    timezone: str
+    assignee: str
+
+
+def manager_only(user):
+    if user["role"] not in {"office_manager", "regional_manager"}:
+        raise HTTPException(403, "Task assignment requires a local manager")
+
+
+def engineers_query(office):
+    return select(users.c.id, users.c.login).where(
+        users.c.role == "engineer",
+        (users.c.region_id == office["region_id"]) | (users.c.office_id == office["id"]),
+    )
+
+
+@router.get("/offices/{office_id}/available-engineers")
+def available_engineers(office_id: Id, db: Db, user: User) -> list[dict[str, str]]:
+    manager_only(user)
+    office = office_row(db, user, office_id)
+    return db.execute(engineers_query(office).order_by(users.c.login)).mappings().all()
+
+
+task_query = select(
+    maintenance_tasks.c.id, maintenance_tasks.c.office_id, maintenance_tasks.c.assignee_id,
+    maintenance_tasks.c.kind, maintenance_tasks.c.title, maintenance_tasks.c.reason,
+    maintenance_tasks.c.instructions, maintenance_tasks.c.due_at, maintenance_tasks.c.status,
+    maintenance_tasks.c.result, offices.c.name.label("office_name"), offices.c.address, offices.c.timezone,
+    users.c.login.label("assignee"),
+).select_from(maintenance_tasks.join(offices).join(users, maintenance_tasks.c.assignee_id == users.c.id)
+).where(and_(maintenance_tasks.c.title.is_not(None), maintenance_tasks.c.reason.is_not(None),
+            maintenance_tasks.c.instructions.is_not(None)))
+
+
+@router.get("/work-tasks")
+def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[WorkTask]:
+    if user["role"] == "engineer":
+        query = task_query.where(maintenance_tasks.c.assignee_id == user["id"])
+    else:
+        manager_only(user)
+        query = office_scope(task_query, user)
+    return db.execute(query.order_by(maintenance_tasks.c.due_at, maintenance_tasks.c.id)
+                      .limit(limit).offset(offset)).mappings().all()
+
+
+@router.post("/work-tasks", status_code=201)
+def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
+    manager_only(user)
+    office = office_row(db, user, body.office_id, active=True)
+    get_row(db, engineers_query(office).where(users.c.id == body.assignee_id).with_for_update())
+    due_at = body.due_at
+    if due_at.tzinfo is None:
+        zone = ZoneInfo(office["timezone"])
+        due_at = due_at.replace(tzinfo=zone)
+        if due_at.astimezone(UTC).astimezone(zone).replace(tzinfo=None) != body.due_at:
+            raise HTTPException(422, "Time does not exist in the office timezone")
+    row = add(db, maintenance_tasks, dict(body.model_dump(exclude={"due_at"}), due_at=due_at, status="scheduled"))
+    return get_row(db, task_query.where(maintenance_tasks.c.id == row["id"]))
+
+
+@router.patch("/work-tasks/{task_id}")
+def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> WorkTask:
+    if user["role"] != "engineer":
+        raise HTTPException(403, "Only the assigned engineer can complete work")
+    task = get_row(db, task_query.where(maintenance_tasks.c.id == task_id,
+                                       maintenance_tasks.c.assignee_id == user["id"])
+                   .with_for_update(of=maintenance_tasks))
+    if task["status"] == "completed":
+        raise HTTPException(409, "This work has already been completed")
+    change(db, maintenance_tasks, task_id, {"result": body.result, "status": "completed"})
+    return get_row(db, task_query.where(maintenance_tasks.c.id == task_id))

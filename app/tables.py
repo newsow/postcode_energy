@@ -38,14 +38,23 @@ offices = Table(
     Column("placement_type", String(80)), Column("weather_series_id", String(120)),
     Column("archived", Boolean, nullable=False, server_default=text("false")),
 )
+office_fields = Table(
+    "office_fields", metadata, identifier(), Column("name", String(200), nullable=False, unique=True),
+    Column("kind", String(24), nullable=False),
+)
+office_field_values = Table(
+    "office_field_values", metadata,
+    Column("office_id", String(64), ForeignKey("offices.id"), primary_key=True),
+    Column("values", JSONB, nullable=False),
+)
 Index("ix_offices_region_type", offices.c.region_id, offices.c.office_type_id)
 users = Table(
     "users", metadata, identifier(), Column("login", String(80), nullable=False, unique=True),
     Column("password_hash", Text, nullable=False), Column("role", String(24), nullable=False),
     ref("office_id", "offices", nullable=True), ref("region_id", "regions", nullable=True),
     CheckConstraint(
-        "(role = 'admin' AND office_id IS NULL AND region_id IS NULL) OR "
-        "(role = 'regional_manager' AND office_id IS NULL AND region_id IS NOT NULL) OR "
+        "(role IN ('admin', 'network_manager') AND office_id IS NULL AND region_id IS NULL) OR "
+        "(role IN ('regional_manager', 'engineer') AND office_id IS NULL AND region_id IS NOT NULL) OR "
         "(role IN ('operator', 'office_manager', 'engineer') AND office_id IS NOT NULL AND region_id IS NULL)",
         name="user_role_scope",
     ),
@@ -150,6 +159,7 @@ maintenance_tasks = Table(
     "maintenance_tasks", metadata, identifier(), ref("office_id", "offices"),
     ref("equipment_id", "equipment", nullable=True), ref("hypothesis_id", "hypotheses", nullable=True),
     ref("assignee_id", "users", nullable=True), Column("kind", String(80), nullable=False),
+    Column("title", String(200)), Column("reason", Text), Column("instructions", Text),
     Column("due_at", timestamp, nullable=False), Column("reminder_at", timestamp),
     Column("status", String(32), nullable=False), Column("result", Text),
 )
