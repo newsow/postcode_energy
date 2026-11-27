@@ -2,15 +2,13 @@ import { useCallback, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { accountRoles, ApiError, apiMessage, listAll, officeTime, officeUrl, unitLabel, useApiQuery } from './backend'
 import type { Account, Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord } from './backend'
+import { matchesOffice, OfficeFilters, OfficePicker } from './OfficePicker'
+import { matchesWords, usePages } from './list-search'
 import { resources } from './format'
-import { Dialog, Empty, PageTitle, PanelHeading } from './ui'
+import { Breadcrumbs, Dialog, Empty, PageTitle, PanelHeading } from './ui'
 
-const scopeName = (account: Account, offices: OfficeRecord[], regions: NamedRecord[]) =>
-  offices.find((entry) => entry.id === account.office_id)?.name ?? regions.find((entry) => entry.id === account.region_id)?.name
-  ?? (account.office_id || account.region_id ? 'Нет записи в реестре' : 'Вся система')
-
-function AdminForm({ title, onClose, onSave, children, submit = 'Сохранить' }: {
-  title: string; onClose: () => void; onSave: (values: FormData) => Promise<unknown>; children: ReactNode; submit?: string
+function AdminForm({ title, onClose, onSave, children, disabled = false, submit = 'Сохранить' }: {
+  title: string; onClose: () => void; onSave: (values: FormData) => Promise<unknown>; children: ReactNode; disabled?: boolean; submit?: string
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -25,7 +23,7 @@ function AdminForm({ title, onClose, onSave, children, submit = 'Сохрани�
   return <Dialog title={title} onClose={onClose}><form className="form" onSubmit={save}>
     {children}{error && <p className="form-error" role="alert">{error}</p>}
     <div className="dialog-actions"><button type="button" className="button" onClick={onClose}>Отмена</button>
-      <button className="button button-primary" disabled={busy}>{submit}</button></div>
+      <button className="button button-primary" disabled={busy || disabled}>{submit}</button></div>
   </form></Dialog>
 }
 
@@ -36,42 +34,76 @@ export function AdminAccounts({ api }: { api: Api }) {
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
   const [role, setRole] = useState<Account['role']>('operator')
   const [version, setVersion] = useState(0)
-  const load = useCallback((signal: AbortSignal) => {
+  const [loginFilter, setLoginFilter] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [scopeFilter, setScopeFilter] = useState('')
+  const [selectedOffice, setSelectedOffice] = useState<OfficeRecord | null>(null)
+  const load = useCallback(async (signal: AbortSignal) => {
     void version
-    return Promise.all([listAll<Account>(api, '/accounts', signal), listAll<OfficeRecord>(api, '/offices', signal), listAll<NamedRecord>(api, '/regions', signal)])
+    const [accounts, regions] = await Promise.all([listAll<Account>(api, '/accounts', signal), listAll<NamedRecord>(api, '/regions', signal)])
+    const ids = [...new Set(accounts.flatMap(account => account.office_id ? [account.office_id] : []))]
+    const offices: OfficeRecord[] = []
+    for (let offset = 0; offset < ids.length; offset += 12) {
+      const batch = ids.slice(offset, offset + 12)
+      offices.push(...await Promise.all(batch.map(id => api<OfficeRecord>(officeUrl(id), { signal }))))
+    }
+    return { accounts, offices, regions }
   }, [api, version])
   const result = useApiQuery(load)
-  const [accounts, offices, regions] = result?.data ?? [[], [], []]
+  const { accounts = [], offices = [], regions = [] } = result?.data ?? {}
+  const scopedOffice = new Map(offices.map(office => [office.id, office]))
+  const regionNames = new Map(regions.map(region => [region.id, region.name]))
+  const needle = loginFilter.trim().toLocaleLowerCase('ru')
+  const visible = accounts.filter(account => {
+    const office = scopedOffice.get(account.office_id ?? '')
+    const scopes = [account.office_id && 'office/' + account.office_id,
+      (office?.region_id || account.region_id) && 'region/' + (office?.region_id || account.region_id),
+      !account.office_id && !account.region_id && 'system']
+    return (!roleFilter || roleFilter === account.role) && (!scopeFilter || scopes.includes(scopeFilter))
+      && matchesWords(needle, account.login, accountRoles[account.role], office?.name, office?.postal_code, office?.address, regionNames.get(office?.region_id ?? account.region_id ?? ''))
+  })
+  const page = usePages(visible, [loginFilter, roleFilter, scopeFilter])
   const officeRole = role === 'operator' || role === 'office_manager'
   const regionRole = role === 'regional_manager' || role === 'engineer'
   const existing = editing !== 'new' && editing ? editing : undefined
 
   async function save(values: FormData) {
-    const scope = { role, office_id: values.get('office_id'), region_id: values.get('region_id') }
+    if (officeRole && !selectedOffice) return
+    const scope = { role, office_id: officeRole ? selectedOffice?.id : null, region_id: regionRole ? values.get('region_id') : null }
     if (existing) await post(api, '/accounts/' + existing.id, scope, 'PATCH')
     else await post(api, '/accounts', { ...scope, login: values.get('login'), password: values.get('password') })
     setVersion((value) => value + 1)
   }
 
   return <>
-    <PageTitle title="Доступы" context="Создавайте учётные записи и назначайте роли.">
-      <button className="button button-primary" onClick={() => { setRole('operator'); setEditing('new') }}>Добавить пользователя</button>
+    <PageTitle title="Доступы">
+      <button className="button button-primary" onClick={() => { setSelectedOffice(null); setRole('operator'); setEditing('new') }}>Добавить пользователя</button>
     </PageTitle>
-    <section className="panel"><PanelHeading title="Пользователи" />
+    <section className="panel"><PanelHeading title="Пользователи" end={<span className="panel-context">{visible.length} из {accounts.length}</span>} />
+      <div className="directory-filters office-filters">
+        <label className="field-control">Поиск пользователей<input placeholder="Логин, роль или отделение" type="search" value={loginFilter} onChange={e => setLoginFilter(e.target.value)} /></label>
+        <label className="field-control">Роль<select value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="">Все роли</option>
+          {Object.entries(accountRoles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
+        <label className="field-control">Область доступа<select value={scopeFilter} onChange={e => setScopeFilter(e.target.value)}><option value="">Все области</option>
+          <option value="system">Вся система</option>
+          <optgroup label="Регионы">{regions.map(row => <option key={row.id} value={'region/' + row.id}>{row.name}</option>)}</optgroup>
+          <optgroup label="Отделения">{offices.map(row => <option key={row.id} value={'office/' + row.id}>{row.name}</option>)}</optgroup></select></label>
+        {(loginFilter || roleFilter || scopeFilter) && <button className="button" onClick={() => { setLoginFilter(''); setRoleFilter(''); setScopeFilter('') }}>Сбросить</button>}
+      </div>
       {!result ? <p className="panel-foot" role="status">Загружаем пользователей…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
-        : <div className="table-scroll"><table className="data-table"><thead><tr><th>Логин</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
-          <tbody>{accounts.map((account) => <tr key={account.id}><td>{account.login}</td><td>{accountRoles[account.role]}</td>
-            <td>{scopeName(account, offices, regions)}</td><td><button className="button" onClick={() => { setRole(account.role); setEditing(account) }}>Изменить доступ</button></td></tr>)}</tbody></table></div>}
+        : !visible.length ? <p className="panel-foot" role="status">Пользователи не найдены</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Логин</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
+          <tbody>{page.rows.map((account) => <tr key={account.id}><td>{account.login}</td><td>{accountRoles[account.role]}</td>
+            <td>{scopedOffice.get(account.office_id ?? '')?.name ?? regionNames.get(account.region_id ?? '') ?? (account.office_id || account.region_id ? 'Нет записи в реестре' : 'Вся система')}</td><td><button className="button" onClick={() => { setSelectedOffice(scopedOffice.get(account.office_id ?? '') ?? null); setRole(account.role); setEditing(account) }}>Изменить доступ</button></td></tr>)}</tbody></table></div>}
+      {page.controls}
     </section>
-    {editing && <AdminForm title={existing ? `Доступ · ${existing.login}` : 'Новый пользователь'} onClose={() => setEditing(null)} onSave={save}>
+    {editing && <AdminForm title={existing ? `Доступ · ${existing.login}` : 'Новый пользователь'} onClose={() => setEditing(null)} onSave={save} disabled={officeRole && !selectedOffice}>
       {!existing && <><label>Логин<input name="login" maxLength={80} required /></label><label>Пароль<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label></>}
       <label>Роль<select name="role" value={role} onChange={(event) => setRole(event.target.value as Account['role'])}>
         {Object.entries(accountRoles).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
-      {officeRole && <label>Отделение<select name="office_id" defaultValue={existing?.office_id ?? ''} required><option value="">Выберите отделение</option>
-        {offices.map((office) => <option value={office.id} key={office.id}>{office.name}</option>)}</select></label>}
+      {officeRole && <OfficePicker api={api} label="Отделение" regions={regions} office={selectedOffice} change={setSelectedOffice} />}
       {regionRole && <label>Регион<select name="region_id" defaultValue={existing?.region_id ?? ''} required><option value="">Выберите регион</option>
         {regions.map((region) => <option value={region.id} key={region.id}>{region.name}</option>)}</select></label>}
-      {(officeRole && !offices.length || regionRole && !regions.length) && <p>Сначала добавьте {officeRole ? 'отделение' : 'регион'} в разделе «Карточки отделений».</p>}
+      {((regionRole || officeRole) && !regions.length) && <p>Сначала добавьте {officeRole ? 'отделение' : 'регион'} в разделе «Карточки отделений».</p>}
     </AdminForm>}
   </>
 }
@@ -180,6 +212,9 @@ function OfficeSettings({ api, office, close }: { api: Api; office: OfficeRecord
 }
 
 export function AdminCatalog({ api }: { api: Api }) {
+  const [region, setRegion] = useState('')
+  const [type, setType] = useState('')
+  const [search, setSearch] = useState('')
   const [active, setActive] = useState<Catalog>('/offices')
   const [open, setOpen] = useState<OfficeRecord | null>(null)
   const [adding, setAdding] = useState(false)
@@ -197,7 +232,8 @@ export function AdminCatalog({ api }: { api: Api }) {
   const options = useApiQuery(lookups)
   const [regions, types] = options?.data ?? [[], []]
   const entries = result?.data ?? []
-  const officeEntries = entries as OfficeRecord[]
+  const officeEntries = (entries as OfficeRecord[]).filter(row => (!region || row.region_id === region) && (!type || row.office_type_id === type) && matchesOffice(row, search.trim().toLocaleLowerCase('ru')))
+  const page = usePages(officeEntries, [region, type, search])
   const title = sections.find((row) => row.path === active)?.title ?? ''
 
   async function save(form: FormData) {
@@ -214,21 +250,30 @@ export function AdminCatalog({ api }: { api: Api }) {
   }
 
   return <>
-    <PageTitle title="Карточки отделений" context="Создавайте отделения, настраивайте поля их паспорта и подключайте счётчики." />
+    <Breadcrumbs items={[
+      { label: 'Доступы', to: '/access' },
+      { label: 'Карточки отделений', action: open || active !== '/offices' ? () => { setOpen(null); setActive('/offices') } : undefined },
+      ...(open ? [{ label: open.name }] : active !== '/offices' ? [{ label: title }] : []),
+    ]} />
+    <PageTitle title="Карточки отделений" />
     <div className="section-tabs" aria-label="Настройка карточек">{sections.map((row) => <button key={row.path} aria-pressed={active === row.path}
       onClick={() => { setOpen(null); setActive(row.path) }}>{row.title}</button>)}</div>
     {open ? <OfficeSettings key={open.id} api={api} office={open} close={() => { setOpen(null); setVersion((value) => value + 1) }} /> : <section className="panel">
       <PanelHeading title={title} subtitle={active === '/office-fields' ? 'Дополнительные поля появятся в паспорте каждого отделения.' : undefined}
         end={<button className="button button-primary" onClick={() => setAdding(true)}>Добавить</button>} />
+      {active === '/offices' && <OfficeFilters {...{ regions, types, region, type, search, setRegion, setType, setSearch }} />}
+      {!!options?.error && <p className="panel-foot" role="alert">{apiMessage(options.error)}</p>}
       {!result ? <p className="panel-foot" role="status">Загружаем список…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
         : !entries.length ? <Empty title="Список пока пуст" description={active === '/offices'
           ? 'Сначала добавьте регион и тип отделения. Затем создайте карточку и подключите счётчики.'
           : 'Нажмите «Добавить», чтобы создать первую запись.'} />
+          : active === '/offices' && !officeEntries.length ? <p className="panel-foot" role="status">Отделения не найдены</p>
           : active === '/offices' ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Отделение</th><th>Адрес</th><th>Действие</th></tr></thead>
-            <tbody>{officeEntries.map((office) => <tr key={office.id}><td>{office.name}</td><td>{office.address}</td>
+            <tbody>{page.rows.map((office) => <tr key={office.id}><td>{office.name}</td><td>{office.address}</td>
               <td><button className="button" onClick={() => setOpen(office)}>Настроить карточку</button></td></tr>)}</tbody></table></div>
             : <dl className="passport-fields">{(entries as CatalogEntry[]).map((entry) => <div key={entry.id}><dt>{entry.name}</dt>
               {(entry.unit || entry.kind) && <dd>{entry.unit ? unitLabel(entry.unit) : entry.kind ? fieldKinds[entry.kind] : ''}</dd>}</div>)}</dl>}
+      {active === '/offices' && page.controls}
     </section>}
     {adding && <AdminForm title={active === '/offices' ? 'Новое отделение' : 'Новая запись'} onClose={() => setAdding(false)} onSave={save}>
       {active === '/offices' ? <>

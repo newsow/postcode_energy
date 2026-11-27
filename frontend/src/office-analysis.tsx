@@ -267,22 +267,27 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
   const earlierMonth = availableMonths.filter((entry) => entry < month).at(-1)
   const otherMonth = (compare === month ? null : compare) ?? earlierMonth ?? availableMonths.find((entry) => entry > month) ?? previousMonth(month)
 
+  const codes = new Set([...(data?.status_reasons ?? []), ...(billing?.status_reasons ?? [])])
+  const absent = codes.has('resource_absent')
+  const buildingMeter = codes.has('measurement_scope_not_office')
+  const missingReadings = codes.has('no_exact_interval') || billing?.data_status === 'unavailable' && billing.intervals.length === 0
+  const reason = absent ? ['Ресурс не подключён в реестре', 'Проверьте паспорт отделения или выберите другой ресурс.']
+    : buildingMeter ? ['Общедомовой счётчик', 'Прибор измеряет расход всего здания. Чтобы определить расход отделения, нужны показания отдельного счётчика.']
+    : missingReadings ? ['Недостаточно показаний за месяц', 'Для расчёта расхода нужны показания на границах выбранного периода.']
+    : undefined
   return <>
     <section className="panel live-analytics">
       <PanelHeading title="Расход за период" subtitle={monthLabel(month)} end={status && <Badge tone={stale ? 'gray' : status.tone}>{stale ? 'Расчёт устарел' : status.text}</Badge>} />
       {stale && <p className="panel-foot" role="status">Исходные данные изменились. Показан предыдущий расчёт.</p>}
-      {analysis.status === 'rejected' && <Empty title={isNotFound(analysis.reason) ? 'Аналитика ещё не рассчитана' : 'Не удалось загрузить аналитику'}
+      {reason && <Empty title={reason[0]} description={reason[1]} />}
+      {analysis.status === 'rejected' && (!reason || !isNotFound(analysis.reason)) && <Empty title={isNotFound(analysis.reason) ? 'Аналитика ещё не рассчитана' : 'Не удалось загрузить аналитику'}
         description={isNotFound(analysis.reason) ? 'Выберите другой месяц или вернитесь после расчёта.' : apiMessage(analysis.reason)}>
         {!isNotFound(analysis.reason) && <button className="button" onClick={() => setAttempt((n) => n + 1)}>Повторить</button>}
       </Empty>}
-      {data?.status_reasons.filter((code) => reasons[code]).map((code) => <p className="panel-foot" key={code}>{reasons[code]}</p>)}
+      {data?.status_reasons.filter((code) => reasons[code] && !['resource_absent', 'measurement_scope_not_office', 'no_exact_interval'].includes(code)).map((code) => <p className="panel-foot" key={code}>{reasons[code]}</p>)}
       {data?.analysis_status === 'insufficient_data' && !data.status_reasons.some((code) => reasons[code]) && <p className="panel-foot">Для сравнения за выбранный период не хватает исходных данных.</p>}
-      {(data || values.actual != null || isWater) && <Summary metrics={metrics} />}
+      {(!reason || values.actual != null) && (data || values.actual != null) && <Summary metrics={metrics} />}
     </section>
-    {resource === 'electricity' && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) && <PeerPanel peers={data?.peer_comparison} />}
-    {isWater && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}
-      controls={<div className="filters live-filters"><MonthFields month={otherMonth} onChange={setCompare} label="сравнения" /></div>} />}
-    {!isWater && !!historyMonths.length && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}
     {!!data?.hypotheses.length && <section className="panel"><PanelHeading title="Что проверить" />
       {data.hypotheses.map((hypothesis, index) => <div className="hypothesis" key={`${hypothesis.type}/${index}`}>
         <h3>{hypothesis.description}</h3>
@@ -291,11 +296,15 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
         {assign && !stale && <button className="button button-primary" onClick={() => assign(hypothesis.description, hypothesis.recommended_action)}>Назначить проверку</button>}
       </div>)}
     </section>}
-    <section className="panel"><PanelHeading title="Начисление за период" />
+    {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) && <PeerPanel peers={data?.peer_comparison} />}
+    {isWater && !reason && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}
+      controls={<div className="filters live-filters"><MonthFields month={otherMonth} onChange={setCompare} label="сравнения" /></div>} />}
+    {!isWater && !!historyMonths.length && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}
+    {(!reason || amountDue != null || bill.status === 'rejected' || billing?.payment_type) && <section className="panel"><PanelHeading title="Начисление за период" />
       <div className="panel-body">{bill.status === 'rejected' && !isNotFound(bill.reason) ? <p role="alert">{apiMessage(bill.reason)}</p>
         : <dl className="charge-summary"><div><dt>{partial ? 'По доступным данным' : 'Начисление'}</dt><dd>{amountDue == null ? 'Нет данных о начислении' : amount(amountDue, '₽')}</dd></div>
           {billing?.payment_type && <div><dt>Тип оплаты</dt><dd>{paymentLabel[billing.payment_type]}</dd></div>}</dl>}
       </div>
-    </section>
+    </section>}
   </>
 }

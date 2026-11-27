@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { BudgetView } from './Budget'
 import { AdminAccounts, AdminCatalog } from './Admin'
 import { accountRoles, makeApi, officeUrl } from './backend'
 import type { Session } from './backend'
@@ -8,16 +9,16 @@ import { LiveComparison, LiveOffice, OfficeRegistry } from './live-offices'
 import { LiveReadings } from './live-sections'
 import { Login } from './Login'
 import { MonitoringView } from './monitoring'
-import { AppLink, Empty } from './ui'
+import { AppLink, Breadcrumbs, Empty } from './ui'
 
 const sessionKey = 'postcode-energy.session.v1'
 
 const navigation: Record<Session['role'], { label: string; path: string }[]> = {
   admin: [{ label: 'Доступы', path: '/access' }, { label: 'Карточки отделений', path: '/settings' }],
-  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }],
-  regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Отделения', path: '/offices' },
+  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }],
+  regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
     { label: 'Сравнение', path: '/compare' }, { label: 'Работы', path: '/calendar' }],
-  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Работы', path: '/calendar' }],
+  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }],
   operator: [{ label: 'Ввод показаний', path: '/readings' }],
   engineer: [{ label: 'Календарь', path: '/calendar' }],
 }
@@ -38,6 +39,7 @@ function Header({ session, home, onLogout }: { session: Session; home: string; o
     <nav className="top-nav" aria-label="Разделы приложения">
       {navigation[session.role].map(({ label, path }) => <AppLink key={path} to={path}
         aria-current={(path === pathname || path !== '/' && pathname.startsWith(path + '/') ||
+          (path === '/' || path === '/my-region') && pathname.startsWith('/regions/') ||
           path === '/my-office' && !!session.office_id && pathname === officeUrl(session.office_id)) ? 'page' : undefined}>{label}</AppLink>)}
     </nav>
     <div className="header-tools"><span className="account-name">{accountRoles[session.role]}</span><button className="button logout-button" onClick={onLogout}>Выйти</button></div>
@@ -52,7 +54,7 @@ function RegionRoute({ api, session, home }: { api: ReturnType<typeof makeApi>; 
   const { regionId } = useParams()
   const network = session.role === 'network_manager'
   const ownRegion = session.role === 'regional_manager' && regionId === session.region_id
-  return (network || ownRegion) && regionId ? <MonitoringView key={regionId} api={api} regionId={regionId} /> : <UnknownPage home={home} />
+  return (network || ownRegion) && regionId ? <MonitoringView key={regionId} api={api} regionId={regionId} regional={ownRegion} /> : <UnknownPage home={home} />
 }
 
 function LegacyOffice() {
@@ -70,27 +72,32 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const engineer = session.role === 'engineer'
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
-  const fit = network && pathname === '/' || (network || regional) && pathname === '/offices'
+  const current = navigation[session.role].find(item => item.path === pathname)
+  const fit = network && pathname === '/' || (network || regional) && (pathname === '/offices' || pathname === '/my-region' || /^\/regions\/[^/]+$/.test(pathname))
   const redirect = <Navigate to={home} replace />
 
   return <div className={fit ? 'app-shell app-shell--fit' : 'app-shell'}>
     <a href="#main-content" className="skip-link">К основному содержанию</a>
     <Header session={session} home={home} onLogout={onLogout} />
     <main id="main-content" className={fit ? 'app-main app-main--fit' : 'app-main'}>
+      {current && pathname !== '/my-region' && pathname !== '/settings' && <Breadcrumbs items={[
+        ...(home !== pathname ? [{ label: navigation[session.role][0].label, to: home }] : []), { label: current.label },
+      ]} />}
       <Routes>
+        <Route path="/budget" element={network || regional || officeManager ? <BudgetView api={api} session={session} /> : redirect} />
         <Route path="/" element={network ? <MonitoringView api={api} /> : redirect} />
         <Route path="/access" element={admin ? <AdminAccounts api={api} /> : redirect} />
         <Route path="/settings" element={admin ? <AdminCatalog api={api} /> : redirect} />
         <Route path="/offices" element={network || regional ? <OfficeRegistry api={api} session={session} /> : redirect} />
         <Route path="/offices/:officeId" element={network || regional || officeManager ? <LiveOffice key={pathname} api={api} session={session} /> : redirect} />
         <Route path="/my-office" element={officeManager && session.office_id ? <Navigate to={{ pathname: officeUrl(session.office_id), search }} replace /> : redirect} />
-        <Route path="/my-region" element={regional && session.region_id ? <MonitoringView api={api} regionId={session.region_id} /> : redirect} />
+        <Route path="/my-region" element={regional && session.region_id ? <MonitoringView api={api} regionId={session.region_id} regional /> : redirect} />
         <Route path="/regions/:regionId" element={<RegionRoute api={api} session={session} home={home} />} />
         <Route path="/regions/:regionId/offices/:officeId" element={network || regional ? <LegacyOffice /> : redirect} />
         <Route path="/calendar" element={engineer || officeManager || regional ? <WorkCalendar api={api} engineer={engineer} /> : redirect} />
         <Route path="/work" element={<Navigate to="/calendar" replace />} />
         <Route path="/readings" element={session.role === 'operator' && session.office_id ? <LiveReadings api={api} officeId={session.office_id} /> : redirect} />
-        <Route path="/compare" element={network || regional ? <LiveComparison api={api} /> : redirect} />
+        <Route path="/compare" element={network || regional ? <LiveComparison api={api} regionId={session.region_id ?? undefined} /> : redirect} />
         <Route path="*" element={<UnknownPage home={home} />} />
       </Routes>
     </main>
