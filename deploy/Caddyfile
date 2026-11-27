@@ -1,5 +1,6 @@
 {
 	admin off
+	default_sni {$POSTCODE_TLS_SERVER_NAME:localhost}
 }
 
 (ip_tls) {
@@ -10,8 +11,8 @@
 	}
 }
 
-(http_smoke) {
-	header -Server
+(tls_smoke) {
+	tls internal
 }
 
 {$POSTCODE_SITE} {

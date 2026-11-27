@@ -23,8 +23,8 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://postcode_ci:postcode_ci@127.0.0.1:5432/postcode_ci
       POSTCODE_RELEASE: ${{ github.sha }}
       POSTGRES_PASSWORD: postcode_smoke
-      POSTCODE_SITE: ':80'
-      POSTCODE_TLS_MODE: http_smoke
+      POSTCODE_SITE: https://127.0.0.1
+      POSTCODE_TLS_MODE: tls_smoke
       POSTCODE_HTTP_BIND: 127.0.0.1:18080
       POSTCODE_HTTPS_BIND: 127.0.0.1:18443
     services:
@@ -57,11 +57,22 @@ jobs:
       - name: Smoke test release
         run: |
           docker compose -p postcode-ci -f deploy/compose.yaml up -d --wait --wait-timeout 150
-          curl -fsS http://127.0.0.1:18080/ > "$RUNNER_TEMP/home.html"
-          curl -fsS http://127.0.0.1:18080/offices > "$RUNNER_TEMP/offices.html"
+          timeout 20 docker compose -p postcode-ci -f deploy/compose.yaml exec -T web sh -ec '
+            cert=/data/caddy/pki/authorities/local/root.crt
+            until test -s "$cert"; do sleep 1; done
+            cat "$cert"
+          ' > "$RUNNER_TEMP/smoke-ca.crt"
+          https() {
+            curl -sS --cacert "$RUNNER_TEMP/smoke-ca.crt" --max-time 10 "$@"
+          }
+          base=https://127.0.0.1:18443
+          health=$(https -f --retry 6 --retry-all-errors --retry-delay 2 "$base/healthz")
+          python -c 'import json, sys; assert json.loads(sys.argv[1])["status"] == "ok"' "$health"
+          https -f "$base/" > "$RUNNER_TEMP/home.html"
+          https -f "$base/offices" > "$RUNNER_TEMP/offices.html"
+          grep -q '<div id="root">' "$RUNNER_TEMP/home.html"
           cmp "$RUNNER_TEMP/home.html" "$RUNNER_TEMP/offices.html"
-          curl -fsS http://127.0.0.1:18080/healthz | python -c 'import json, sys; assert json.load(sys.stdin)["status"] == "ok"'
-          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/v1/offices)" = 401
+          test "$(https -o /dev/null -w '%{http_code}' "$base/api/v1/offices")" = 401
       - name: Show smoke service logs on error
         if: failure()
         run: docker compose -p postcode-ci -f deploy/compose.yaml logs --tail 100
@@ -126,6 +137,6 @@ jobs:
       - name: Verify public HTTPS
         if: steps.current.outputs.deploy == 'true'
         run: |
-          curl -fsS --retry 15 --retry-delay 5 --retry-all-errors --max-time 10 "https://$POSTCODE_VM_HOST/healthz" |
-            python -c 'import json, sys; assert json.load(sys.stdin)["status"] == "ok"'
+          health=$(curl -fsS --retry 15 --retry-delay 5 --retry-all-errors --max-time 10 "https://$POSTCODE_VM_HOST/healthz")
+          python -c 'import json, sys; assert json.loads(sys.argv[1])["status"] == "ok"' "$health"
           curl -fsS --max-time 10 "https://$POSTCODE_VM_HOST/" > /dev/null
