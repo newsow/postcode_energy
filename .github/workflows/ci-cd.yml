@@ -1,0 +1,131 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Test backend and build release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postcode_ci:postcode_ci@127.0.0.1:5432/postcode_ci
+      POSTCODE_RELEASE: ${{ github.sha }}
+      POSTGRES_PASSWORD: postcode_smoke
+      POSTCODE_SITE: ':80'
+      POSTCODE_TLS_MODE: http_smoke
+      POSTCODE_HTTP_BIND: 127.0.0.1:18080
+      POSTCODE_HTTPS_BIND: 127.0.0.1:18443
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postcode_ci
+          POSTGRES_PASSWORD: postcode_ci
+          POSTGRES_DB: postcode_ci
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postcode_ci -d postcode_ci"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Backend tests
+        run: |
+          python -m pip install 'uv==0.13.9'
+          uv sync --locked
+          uv run --locked python -m pytest -q
+      - name: Build API and web images
+        run: |
+          docker build -t "postcode/api:$POSTCODE_RELEASE" .
+          docker build -f frontend/Dockerfile -t "postcode/web:$POSTCODE_RELEASE" .
+      - name: Smoke test release
+        run: |
+          docker compose -p postcode-ci -f deploy/compose.yaml up -d --wait --wait-timeout 150
+          curl -fsS http://127.0.0.1:18080/ > "$RUNNER_TEMP/home.html"
+          curl -fsS http://127.0.0.1:18080/offices > "$RUNNER_TEMP/offices.html"
+          cmp "$RUNNER_TEMP/home.html" "$RUNNER_TEMP/offices.html"
+          curl -fsS http://127.0.0.1:18080/healthz | python -c 'import json, sys; assert json.load(sys.stdin)["status"] == "ok"'
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/v1/offices)" = 401
+      - name: Show smoke service logs on error
+        if: failure()
+        run: docker compose -p postcode-ci -f deploy/compose.yaml logs --tail 100
+      - name: Shut down smoke services
+        if: always()
+        run: docker compose -p postcode-ci -f deploy/compose.yaml down --volumes
+      - name: Archive release images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker image save "postcode/api:$POSTCODE_RELEASE" "postcode/web:$POSTCODE_RELEASE" | gzip -1 > postcode-images.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: postcode-images
+          path: postcode-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  deploy:
+    name: Deploy postcode-vm
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: postcode-vm
+      cancel-in-progress: false
+    env:
+      POSTCODE_VM_HOST: 89.169.143.56
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: postcode-images
+          path: ${{ runner.temp }}/release
+      - name: Check that the release still matches main
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Transfer release over SSH
+        if: steps.current.outputs.deploy == 'true'
+        env:
+          POSTCODE_VM_SSH_KEY: ${{ secrets.POSTCODE_VM_SSH_KEY }}
+        run: |
+          if [[ -z "$POSTCODE_VM_SSH_KEY" ]]; then
+            echo 'POSTCODE_VM_SSH_KEY is missing' >&2
+            exit 1
+          fi
+          identity=$(mktemp)
+          trap 'unlink "$identity"' EXIT
+          chmod 600 "$identity"
+          printf '%s\n' "$POSTCODE_VM_SSH_KEY" > "$identity"
+          unset POSTCODE_VM_SSH_KEY
+          deploy/send-release.sh "$POSTCODE_VM_HOST" "$GITHUB_SHA" "$RUNNER_TEMP/release/postcode-images.tar.gz" "$identity"
+      - name: Verify public HTTPS
+        if: steps.current.outputs.deploy == 'true'
+        run: |
+          curl -fsS --retry 15 --retry-delay 5 --retry-all-errors --max-time 10 "https://$POSTCODE_VM_HOST/healthz" |
+            python -c 'import json, sys; assert json.load(sys.stdin)["status"] == "ok"'
+          curl -fsS --max-time 10 "https://$POSTCODE_VM_HOST/" > /dev/null

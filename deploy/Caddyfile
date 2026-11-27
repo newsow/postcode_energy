@@ -1,0 +1,30 @@
+{
+	admin off
+}
+
+(ip_tls) {
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
+}
+
+(http_smoke) {
+	header -Server
+}
+
+{$POSTCODE_SITE} {
+	import {$POSTCODE_TLS_MODE:ip_tls}
+	encode zstd gzip
+
+	@backend path /api/* /healthz /docs /docs/* /openapi.json /redoc
+	handle @backend {
+		reverse_proxy api:8000
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -55,6 +55,10 @@ docker compose exec -T api python -m app.cli import-ds - < result.json
 
 [Контракты HTTP и DS](docs/backend-contract.md) · [Контекст проекта](context.md)
 
+## Деплой
+
+[GitHub Actions и развёртывание на postcode-vm](deploy/README.md).
+
 ## Проверки
 
 ```sh

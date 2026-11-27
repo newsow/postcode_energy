@@ -6,3 +6,5 @@
 .agents
 .codex
 .aws
+**/node_modules
+**/dist
