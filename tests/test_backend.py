@@ -243,7 +243,7 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
         model_version="test-1", calculated_at="2026-11-26T08:00:00Z",
         actual_consumption=source["consumption"], expected_consumption="20.0", expected_consumption_lower="16.5",
         expected_consumption_upper="23.5", deviation_consumption="6.8", deviation_pct="34.0",
-        analysis_status="review_required",
+        analysis_status="review_required", operational_status="ACTION_REQUIRED",
         hypotheses=[{
             "type": "overheating", "status": "pending", "description": "Возможный перегрев",
             "evidence": ["Расход выше ожидаемого диапазона", "В отделении измерено 24 °C"],
@@ -275,6 +275,7 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert card["expected_consumption_upper"] == "23.5"
     assert card["deviation_consumption"] == "6.8"
     assert card["analysis_status"] == "review_required" and card["freshness_status"] == "current"
+    assert card["operational_status"] == "ACTION_REQUIRED"
     assert card["hypotheses"][0]["recommended_action"] == "Проверить настройки отопления"
     assert card["potential_payment_savings_rub"] is None and "charge_rub" not in card
     assert Decimal(report(client)["charge_rub"]) == 80400

@@ -47,6 +47,8 @@ export interface HeatingHypothesis {
 
 type Decimal = string | number | null
 
+export type OperationalStatus = 'NORMAL' | 'MINOR_DEVIATION' | 'MONITORING' | 'ACTION_REQUIRED' | 'DATA_QUALITY_ISSUE'
+
 export interface AnalyticsResult {
   period_start: string
   period_end_exclusive: string
@@ -62,6 +64,7 @@ export interface AnalyticsResult {
   deviation_pct: Decimal
   potential_payment_savings_rub: Decimal
   analysis_status: string
+  operational_status?: OperationalStatus | null
   status_reasons: string[]
   freshness_status?: 'current' | 'stale' | null
   hypotheses: HeatingHypothesis[]

@@ -18,6 +18,7 @@ from app.tables import analytics_results, office_resources, offices, resources
 router = APIRouter(tags=["analytics"])
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 InputVersion = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+OperationalStatus = Literal["NORMAL", "MINOR_DEVIATION", "MONITORING", "ACTION_REQUIRED", "DATA_QUALITY_ISSUE"]
 
 
 class Hypothesis(Input):
@@ -70,6 +71,7 @@ class AnalyticsResult(Input):
     data_completeness: Decimal | None = Field(default=None, ge=0, le=1)
     data_status: DataStatus = "complete"
     analysis_status: Label
+    operational_status: OperationalStatus | None = None
     status_reasons: list[str] = Field(default_factory=list)
     peer_comparison: ElectricityPeerComparison | LegacyElectricityPeers | dict[str, JsonValue] | None = None
     usage_indicators: WaterUsageIndicators | None = None
@@ -318,4 +320,7 @@ def get_analytics(office_id: Id, resource: Id, start: date, end: date,
 
     current = next((row for row in rows if is_current(row)), None)
     row = current if current is not None else rows[0]
-    return AnalyticsResponse(**row["payload"], freshness_status="current" if current is not None else "stale")
+    payload = dict(row["payload"])
+    if payload["analysis_status"] == "insufficient_data" and not payload.get("operational_status"):
+        payload["operational_status"] = "DATA_QUALITY_ISSUE"
+    return AnalyticsResponse(**payload, freshness_status="current" if current is not None else "stale")

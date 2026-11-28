@@ -1,6 +1,24 @@
 import { expect, test } from '@playwright/test'
 import { app, chooseOffice } from './fixtures'
 
+test('Фильтр отделений отличает наблюдение от проверки и отсутствия оценки', async ({ page }) => {
+  await app(page, 'regional_manager', path => {
+    if (path === '/monitoring') return { json: { regions: [], offices: [
+      { id: 'office-0', status: 'review_required', operational_status: 'MONITORING', peer_status: null },
+      { id: 'office-1', status: 'review_required', operational_status: 'ACTION_REQUIRED', peer_status: null },
+      { id: 'office-2', status: 'insufficient_data', operational_status: 'DATA_QUALITY_ISSUE', peer_status: null },
+    ] } }
+  })
+  await page.goto('/my-region')
+  const list = page.getByLabel('Список отделений региона')
+  await page.getByLabel('Статус отделения').selectOption('monitoring')
+  await expect(list.getByRole('link', { name: 'Казань 0', exact: true })).toBeVisible()
+  await expect(list.getByRole('link')).toHaveCount(1)
+  await page.getByLabel('Статус отделения').selectOption('review')
+  await expect(list.getByRole('link', { name: 'Казань 1', exact: true })).toBeVisible()
+  await expect(list.getByRole('link')).toHaveCount(1)
+})
+
 test('Карта раскрывает плотные группы, открывает совпадающие точки и сохраняет период', async ({ page }) => {
   await app(page, 'network_manager')
   await page.goto('/?period=2025-09&resource=electricity')

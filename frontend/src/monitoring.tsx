@@ -6,7 +6,7 @@ import { count, coverage, rubles } from './format'
 import { useDirectory } from './live-offices'
 import { AnalysisFilters, useAnalysisFilters } from './office-analysis'
 import { AppLink, Badge, Breadcrumbs, Empty, PageTitle, PanelHeading, Summary } from './ui'
-import { needsReview, officeState, totalAmount, type MonitoringData } from './monitoring-data'
+import { needsReview, officeState, operationalStatuses, totalAmount, type MonitoringData } from './monitoring-data'
 import { matchesOffice, StatusFilter } from './OfficePicker'
 
 const NetworkMap = lazy(() => import('./NetworkMap'))
@@ -80,9 +80,11 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
                   const row = statuses.get(office.id)
                   const persistent = row?.peer_status === 'persistently_above_peers'
                   const review = row?.status === 'review_required' || persistent
+                  const operational = row?.operational_status && operationalStatuses[row.operational_status]
                   return <tr key={office.id}><td><AppLink to={officeUrl(office.id)} query={filterQuery}>{office.name}</AppLink><small className="table-address">{office.address}</small></td>
-                    <td><Badge tone={review ? 'yellow' : row?.status === 'within_expected' ? 'green' : 'gray'}>{persistent ? 'Устойчиво выше аналогов'
-                      : review ? 'Требуется проверка' : row?.status === 'within_expected' ? 'В ожидаемом диапазоне' : 'Нет оценки'}</Badge></td></tr>
+                    <td><Badge tone={operational?.tone ?? (review ? 'yellow' : row?.status === 'within_expected' ? 'green' : 'gray')}>{operational?.text ?? (persistent ? 'Устойчиво выше аналогов'
+                      : review ? 'Требуется проверка' : row?.status === 'within_expected' ? 'В ожидаемом диапазоне' : 'Нет оценки')}</Badge>
+                      {operational && persistent && <small className="table-address">Устойчиво выше аналогов</small>}</td></tr>
                 })}</tbody></table></div>}
       </section>
     </div> : <div className="network-layout live-network-layout">

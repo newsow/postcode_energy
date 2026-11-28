@@ -93,6 +93,8 @@ docker compose exec -T api python -m app.cli import-ds - < result.json
 
 Ответ карточки доступен по `GET /api/v1/offices/demo-145/analytics?resource=heat&start=2025-01-01&end=2025-02-01` с обычным bearer-токеном. API отдаёт последний актуальный результат для точного периода. После изменения исходных данных сохранённая версия доступна со статусом `freshness_status: stale` до загрузки свежего расчёта. Если ресурс подключён и результат отсутствует, API возвращает 404. Начисление за тот же период читается через `/consumption`.
 
+Результат v3 дополняет `analysis_status` полем `operational_status`. Оно принимает `NORMAL`, `MINOR_DEVIATION`, `MONITORING`, `ACTION_REQUIRED` или `DATA_QUALITY_ISSUE`. Например, выход за диапазон может иметь `"analysis_status": "review_required", "operational_status": "MONITORING", "hypotheses": []`. Карточка и `/monitoring` используют операционный статус для действий. Старые записи могут возвращать `null`. Для существующей записи `insufficient_data` выводится `DATA_QUALITY_ISSUE`, для отсутствующего ресурса сохраняется `not_applicable` с `operational_status: null`. Клиент может получить перечисление значений из OpenAPI.
+
 Пример результата для первого прогона. `calculated_at` указывает фактическое время расчёта DS.
 
 ```json

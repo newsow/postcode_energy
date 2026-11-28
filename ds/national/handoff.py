@@ -42,6 +42,10 @@ def payload(item, resource, result, exported, calculated_at):
         "model_type": "physical" if resource == "heat" else "linear",
         "input_version": exported["input_version"], "calculated_at": calculated_at,
     }
+    if result.get("operational_status") is not None:
+        output["operational_status"] = result["operational_status"]
+    if result.get("diagnostic_category"):
+        output["status_reasons"].append(result["diagnostic_category"])
     if "hypotheses" in result:
         output["hypotheses"] = result["hypotheses"]
     elif hypothesis := result["hypothesis"]:
@@ -51,6 +55,7 @@ def payload(item, resource, result, exported, calculated_at):
         output["hypotheses"].append({
             "type": hypothesis["type"], "status": hypothesis["status"], "description": {
                 "heat_usage_review": "Повышенный расход тепла",
+                "off_season_heat_usage": "Нетипичное потребление тепловой энергии вне отопительного периода",
                 "electricity_usage_review": "Повышенный расход электричества",
                 "water_usage_review": "Повышенный расход воды",
                 "zero_usage_review": "Требуется подтвердить нулевое показание",

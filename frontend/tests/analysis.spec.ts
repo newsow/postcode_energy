@@ -1,6 +1,22 @@
 import { expect, test } from '@playwright/test'
 import { analysis, app, bill } from './fixtures'
 
+for (const [status, label] of [
+  ['NORMAL', 'В ожидаемом диапазоне'], ['MINOR_DEVIATION', 'Несущественное отклонение'],
+  ['MONITORING', 'Под наблюдением'], ['ACTION_REQUIRED', 'Требуется проверка'],
+  ['DATA_QUALITY_ISSUE', 'Проблема с данными'],
+]) {
+  test('Операционный статус в карточке: ' + status, async ({ page }) => {
+    await app(page, 'regional_manager', path => {
+      if (path.endsWith('/analytics')) return { json: { ...analysis, operational_status: status } }
+    })
+    await page.goto('/offices/office-0?resource=electricity&period=2025-09')
+    await expect(page.getByText(label, { exact: true })).toBeVisible()
+    const assign = page.getByRole('button', { name: 'Назначить проверку' })
+    await expect(assign).toHaveCount(['ACTION_REQUIRED', 'DATA_QUALITY_ISSUE'].includes(status) ? 1 : 0)
+  })
+}
+
 for (const scenario of [
   { reason: 'measurement_scope_not_office', heading: 'Общедомовой счётчик' },
   { reason: 'resource_absent', heading: 'Ресурс не подключён в реестре' },

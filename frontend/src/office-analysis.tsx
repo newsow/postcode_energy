@@ -10,6 +10,7 @@ import { count, resources } from './format'
 import type { Resource } from './format'
 import { Badge, Empty, PanelHeading, Summary } from './ui'
 import type { Metric } from './ui'
+import { operationalStatuses } from './monitoring-data'
 
 const reasons: Record<string, string> = {
   measurement_scope_not_office: 'Счётчик учитывает всё здание. Уточните, есть ли отдельный учёт отделения.',
@@ -25,6 +26,7 @@ const reasons: Record<string, string> = {
   unknown_equipment_flags: 'Уточните наличие кондиционера и электроотопления.',
   ambiguous_meter_interval: 'За выбранный период найдено несколько интервалов учёта отделения.',
   below_expected_range: 'Расход ниже ожидаемого диапазона.',
+  off_season_heat_usage: 'Нетипичное потребление тепловой энергии вне отопительного периода.',
 }
 const statuses = {
   review_required: { text: 'Требуется проверка', tone: 'red' },
@@ -266,7 +268,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
   const result = query.data
   const { analysis, bill } = result
   const data = analysis.status === 'fulfilled' ? analysis.value : undefined
-  const status = data && statuses[data.analysis_status as keyof typeof statuses]
+  const status = data && (data.operational_status ? operationalStatuses[data.operational_status] : statuses[data.analysis_status as keyof typeof statuses])
   const values = currentValues(result, resource)
   const stale = data?.freshness_status === 'stale'
   const unit = data ? unitLabel(data.unit) : values.unit
@@ -283,7 +285,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
     )
   }
   if (data?.expected_consumption != null) {
-    const national = data.model_version?.startsWith('national-ds-v2')
+    const national = /^national-ds-v[23]/.test(data.model_version ?? '')
     const adjustedWater = isWater && (national || data.model_version?.startsWith('expanded-utilities-batch-water-activity-v1-'))
     const expectation = adjustedWater ? 'Ожидаемый расход с учётом посещаемости'
       : national && resource === 'heat' ? 'Ожидание по тепловому балансу'
@@ -333,11 +335,11 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
         <h3>{hypothesis.description}</h3>
         <ul>{hypothesis.evidence.map((evidence, evidenceIndex) => <li key={evidenceIndex}>{evidence}</li>)}</ul>
         <p><strong>Действие</strong> · {hypothesis.recommended_action}</p>
-        {assign && !stale && <button className="button button-primary" onClick={() => assign(hypothesis.description, hypothesis.recommended_action)}>Назначить проверку</button>}
+        {assign && !stale && (!data.operational_status || ['ACTION_REQUIRED', 'DATA_QUALITY_ISSUE'].includes(data.operational_status)) && <button className="button button-primary" onClick={() => assign(hypothesis.description, hypothesis.recommended_action)}>Назначить проверку</button>}
       </div>)}
     </section>}
     {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) &&
-      <PeerPanel peers={data?.peer_comparison} national={data?.model_version?.startsWith('national-ds-v2')} />}
+      <PeerPanel peers={data?.peer_comparison} national={/^national-ds-v[23]/.test(data?.model_version ?? '')} />}
     {isWater && !reason && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}
       controls={<div className="filters live-filters"><MonthFields month={otherMonth} onChange={setCompare} label="сравнения" /></div>} />}
     {!isWater && !!historyMonths.length && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}

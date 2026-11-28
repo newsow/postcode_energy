@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.accounting import report
-from app.analytics import get_analytics, valid_period
+from app.analytics import OperationalStatus, get_analytics, valid_period
 from app.auth import Snapshot, SnapshotUser, office_scope
 from app.schemas import Id
 from app.tables import analytics_results, contracts, office_resources, offices
@@ -37,6 +37,7 @@ class RegionMonitoring(BaseModel):
 class OfficeMonitoring(BaseModel):
     id: Id
     status: str
+    operational_status: OperationalStatus | None = None
     peer_status: str | None = None
 
 
@@ -88,9 +89,12 @@ def monitoring(resource: Id, start: date, end: date, db: Snapshot, user: Snapsho
             if result.freshness_status == "current":
                 peers = result.peer_comparison
                 peer_status = peers.get("status") if isinstance(peers, dict) else getattr(peers, "status", None)
-                statuses.append(OfficeMonitoring(id=office_id, status=result.analysis_status, peer_status=peer_status))
+                statuses.append(OfficeMonitoring(id=office_id, status=result.analysis_status,
+                                                 operational_status=result.operational_status, peer_status=peer_status))
                 group.assessed += int(result.analysis_status in {"within_expected", "review_required"})
-                group.deviations += int(result.analysis_status == "review_required" or peer_status == "persistently_above_peers")
+                review = (result.operational_status == "ACTION_REQUIRED" if result.operational_status is not None
+                          else result.analysis_status == "review_required")
+                group.deviations += int(review or peer_status == "persistently_above_peers")
                 if result.potential_payment_savings_rub is not None:
                     group.potential = (group.potential or Decimal(0)) + result.potential_payment_savings_rub
         if office_id in charge_ids:

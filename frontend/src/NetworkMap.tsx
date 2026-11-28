@@ -7,7 +7,7 @@ import boundaries from './data/region-boundaries.json'
 import { officeUrl } from './backend'
 import type { NamedRecord, OfficeRecord } from './backend'
 import { clipTilesToCountry, countryBounds, enableWheelZoom, fitPadding, limitCountryPan } from './map-navigation'
-import { needsReview, type OfficeStatus, type RegionStats } from './monitoring-data'
+import { officeState, type OfficeStatus, type RegionStats } from './monitoring-data'
 import { AppLink, Dialog, PanelHeading } from './ui'
 
 const shapes = boundaries as (NamedRecord & { polygons: L.LatLngTuple[][][] })[]
@@ -144,7 +144,8 @@ export default function NetworkMap({ regions, offices, stats, statuses, region, 
       const { office, location } = members[0]
       const n = members.length
       const status = statuses.get(office.id)
-      const tone = needsReview(status) ? 'watch' : status?.status === 'within_expected' ? 'ok' : 'none'
+      const state = officeState(status)
+      const tone = state === 'review' ? 'watch' : state === 'ok' ? 'ok' : 'none'
       const title = n > 1 ? 'Отделения в группе: ' + n : office.name
       const icon = L.divIcon({ className: n > 1 ? 'office-cluster' : 'office-marker marker-' + tone,
         html: n > 1 ? String(n) : '', iconSize: [32, 32], iconAnchor: [16, 16] })

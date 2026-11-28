@@ -1,0 +1,16 @@
+{
+  "off_season_hdd_per_day": 0.25,
+  "heating_hdd_per_day": 5,
+  "min_group_count": 500,
+  "scale_bins": {"heat": [0.1, 2, 6], "electricity": [1000, 2500], "water": [8, 18]},
+  "tail_probabilities": [0.25, 0.2, 0.15, 0.1, 0.05, 0.025, 0.01],
+  "max_recall_loss": 0.1,
+  "history": {"months": 12, "min_months": 4, "shrinkage_months": 3, "min_factor": 0.5, "max_factor": 1.5},
+  "resources": {
+    "heat": {"absolute": [0.05, 0.1, 0.25, 0.5], "relative": [0.05, 0.1, 0.15, 0.2, 0.3], "off_season_absolute": 0.1},
+    "electricity": {"absolute": [30, 75, 150, 300], "relative": [0.05, 0.1, 0.15, 0.2, 0.3]},
+    "water": {"absolute": [0.25, 0.5, 1, 2], "relative": [0.05, 0.1, 0.15, 0.2, 0.3]}
+  },
+  "action_factors": [1.25, 1.5, 2],
+  "repeat_months": [2, 3]
+}

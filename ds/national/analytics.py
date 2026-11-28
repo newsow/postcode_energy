@@ -3,11 +3,12 @@ from math import sqrt
 from statistics import median
 
 from ds.national.heat import KWH_PER_GCAL
+from ds.national.intervals import FLOOR, interval, season
+from ds.national.operations import operational_result
 from ds.national.simulate import RESOURCES, partition
 
 
 VERSION = "national-ds-v2"
-FLOOR = {"heat": 0.1, "electricity": 30, "water": 0.25}
 UTILITY_FEATURES = {
     "electricity": ("daily_intercept", "area_m2", "area_open_hours_per_day",
                     "area_cdd_per_day_div20", "electric_heat_kwh_per_day_div100"),
@@ -164,7 +165,9 @@ def diagnostic(resource, evidence, status, reason):
     }[resource]
 
 
-def analyze(row, model):
+def analyze(row, model, previous_results=None, history=None):
+    policies = model.get("anomaly_policy")
+    weather = season(row["features"], model["settings"]) if policies else None
     results = {}
     for resource, observation in row["observations"].items():
         reason = comparison_reason(row, resource, observation)
@@ -175,12 +178,33 @@ def analyze(row, model):
                   "status": "not_applicable" if reason == "resource_unavailable" else "insufficient_data",
                   "reason": reason, "hypothesis": None}
         results[resource] = result
+        if policies:
+            result.update(
+                operational_status="DATA_QUALITY_ISSUE" if reason != "resource_unavailable" else None,
+                diagnostic_category=None, statistical_anomaly=None, significant_excess=None,
+                consecutive_excess_months=0, excess_above_upper=None, estimated_excess_cost_rub=None,
+            )
         if reason is None:
             prediction = expected(row, resource, model)
-            band = model["bounds"][resource]
-            unit_scale = max(prediction, FLOOR[resource])
-            lower = max(0, prediction + band["lower"] * unit_scale)
-            upper = prediction + band["upper"] * unit_scale
+            if policies:
+                policy = policies[resource]
+                if policy.get("use_history"):
+                    if history is None:
+                        raise ValueError("Этот расчёт требует истории отделения")
+                    result["base_expected"] = round(prediction, 6)
+                    prediction = history.forecast(resource, row["period_start"], prediction, actual, weather,
+                                                  observation.get("meter_resolution"))
+                lower, upper = interval(resource, prediction, weather, policy["method"], policy["bands"], model["settings"])
+                previous = (previous_results or {}).get(resource, {})
+                result.update(operational_result(
+                    resource, observation, prediction, lower, upper, weather,
+                    policy, previous.get("consecutive_excess_months", 0),
+                ))
+            else:
+                band = model["bounds"][resource]
+                unit_scale = max(prediction, FLOOR[resource])
+                lower = max(0, prediction + band["lower"] * unit_scale)
+                upper = prediction + band["upper"] * unit_scale
             status = "within_expected_range"
             if actual > upper:
                 status = "above_expected_range"
@@ -201,7 +225,12 @@ def analyze(row, model):
                 result["usage_indicators"] = {"visitors": visitors,
                                               "liters_per_visitor": round(actual * 1000 / visitors, 4) if visitors else None,
                                               "m3_per_workday": round(actual / workdays, 4) if workdays else None}
-        hypothesis = diagnostic(resource, observation["evidence"], result["status"], reason)
+        if result.get("diagnostic_category") == "off_season_heat_usage" and result["operational_status"] == "ACTION_REQUIRED":
+            hypothesis = ("off_season_heat_usage", "Сверить показания, границу учёта и работу отопления и ГВС за период")
+        elif not policies or result["operational_status"] in {"ACTION_REQUIRED", "DATA_QUALITY_ISSUE"}:
+            hypothesis = diagnostic(resource, observation["evidence"], result["status"], reason)
+        else:
+            hypothesis = None
         if hypothesis:
             result["hypothesis"] = {"type": hypothesis[0], "status": "pending", "action": hypothesis[1],
                                     "evidence": observation["evidence"]}

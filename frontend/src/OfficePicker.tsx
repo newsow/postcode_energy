@@ -84,6 +84,8 @@ export function OfficeFilters({ regions, types, region, type, search, setRegion,
 export function StatusFilter({ value, change }: { value: string; change: (value: string) => void }) {
   return <select aria-label="Статус отделения" value={value} onChange={event => change(event.target.value)}>
     <option value="">Все статусы</option><option value="review">Требует проверки</option>
-    <option value="ok">В диапазоне</option><option value="unknown">Нет оценки</option>
+    <option value="ok">В диапазоне</option><option value="minor">Несущественное отклонение</option>
+    <option value="monitoring">Под наблюдением</option><option value="data-quality">Проблема с данными</option>
+    <option value="unknown">Нет оценки</option>
   </select>
 }
