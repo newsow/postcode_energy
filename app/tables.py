@@ -137,6 +137,29 @@ tariffs = Table(
         name="no_overlapping_tariffs",
     ),
 )
+temperature_schedules = Table(
+    "temperature_schedules", metadata, identifier(), ref("contract_id", "contracts"),
+    Column("valid_from", Date, nullable=False), Column("valid_to", Date),
+    Column("delivery_point_id", String(64), nullable=False),
+    Column("delivery_point_name", String(200), nullable=False),
+    Column("weather_source", String(200), nullable=False),
+    Column("document_ref", String(1000)), Column("tolerance_c", number, nullable=False),
+    Column("points", JSONB, nullable=False), ref("author_id", "users"),
+    CheckConstraint("valid_to IS NULL OR valid_to > valid_from", name="temperature_schedule_period"),
+    CheckConstraint("tolerance_c >= 0", name="temperature_schedule_tolerance"),
+    ExcludeConstraint(
+        ("contract_id", "="), (text("daterange(valid_from, valid_to, '[)')"), "&&"),
+        name="no_overlapping_temperature_schedules",
+    ),
+)
+temperature_statements = Table(
+    "temperature_statements", metadata, identifier(), ref("contract_id", "contracts"),
+    Column("month", Date, nullable=False), Column("delivery_point_id", String(64), nullable=False),
+    Column("weather_source", String(200), nullable=False), Column("supply_source", String(200), nullable=False),
+    Column("document_ref", String(1000)), Column("rows", JSONB, nullable=False), ref("author_id", "users"),
+    UniqueConstraint("contract_id", "month", "delivery_point_id"),
+    CheckConstraint("EXTRACT(DAY FROM month) = 1", name="temperature_statement_month"),
+)
 equipment = Table(
     "equipment", metadata, identifier(), ref("office_id", "offices"), ref("resource_id", "resources", nullable=True),
     Column("name", String(200), nullable=False), Column("kind", String(80), nullable=False),
