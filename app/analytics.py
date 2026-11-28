@@ -39,6 +39,19 @@ class WaterUsageIndicators(Input):
         return self
 
 
+class EnvelopeFragment(Input):
+    name: Label
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    conductance_w_c: Quantity
+
+
+class ThermalDetails(Input):
+    source: Literal["synthetic", "estimated", "observed"]
+    k_envelope: Quantity
+    fragments: list[EnvelopeFragment]
+    wall_insulation_expected_gcal: Quantity
+
+
 class AnalyticsResult(Input):
     office_id: Id
     resource: Id
@@ -60,6 +73,7 @@ class AnalyticsResult(Input):
     status_reasons: list[str] = Field(default_factory=list)
     peer_comparison: ElectricityPeerComparison | LegacyElectricityPeers | dict[str, JsonValue] | None = None
     usage_indicators: WaterUsageIndicators | None = None
+    thermal_details: ThermalDetails | None = None
     model_type: Label | None = None
     model_version: Label | None = None
     input_version: InputVersion | None = None
@@ -90,6 +104,8 @@ class AnalyticsResult(Input):
                 raise ValueError("usage_indicators are only available for water")
             if self.actual_consumption is None and self.usage_indicators.liters_per_visitor is not None:
                 raise ValueError("liters_per_visitor requires measured water consumption")
+        if self.thermal_details is not None and (self.resource != "heat" or self.expected_consumption is None):
+            raise ValueError("Thermal details require a heat comparison")
         comparison = (
             self.expected_consumption, self.expected_consumption_lower, self.expected_consumption_upper,
             self.deviation_consumption,

@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
+import { EnergyPassportPanel } from './EnergyPassport'
 import type { FormEvent } from 'react'
 import { useParams } from 'react-router-dom'
-import { apiMessage, decimalText, listAll, localMonthBounds, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
+import { apiMessage, listAll, localMonthBounds, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
 import type { Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord, Session } from './backend'
 import { AnalysisFilters, AnalyticsPanel, loadPeriod, MonthFields, PeriodComparison, useAnalysisFilters } from './office-analysis'
 import { ComparisonHistory } from './ComparisonHistory'
@@ -99,7 +100,7 @@ function AssignWork({ api, office, initial, close, saved }: {
   </Dialog>
 }
 
-function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
+function OfficePassport({ office, api, month }: { office: OfficeRecord; api: Api; month: string }) {
   const load = useCallback((signal: AbortSignal) => Promise.all([
     listAll<FieldDefinition>(api, '/office-fields', signal),
     api<FieldValues>(officeUrl(office.id) + '/field-values', { signal }),
@@ -108,16 +109,12 @@ function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
   const [definitions, values] = query?.data ?? [[], {} as FieldValues]
   const fields = [
     ['Индекс', office.postal_code], ['Адрес', office.address],
-    ['Общая площадь', office.area_m2 == null ? null : `${decimalText(office.area_m2)} м²`],
-    ['Отапливаемая площадь', office.heated_area_m2 == null ? null : `${decimalText(office.heated_area_m2)} м²`],
-    ['Этажность', office.floors], ['Режим работы', office.work_schedule], ['Часовой пояс', office.timezone],
-    ['Размещение', ({ detached: 'Отдельно стоящее', embedded: 'Встроенное помещение' }[office.placement_type ?? ''] ?? office.placement_type)],
     ...definitions.map((field) => [field.name, values[field.id]]),
   ] as const
-  return <section className="panel"><PanelHeading title="Сведения об отделении" />
+  return <><section className="panel"><PanelHeading title="Сведения об отделении" />
     {!!query?.error && <p className="panel-foot" role="alert">Дополнительные поля не удалось загрузить.</p>}
     <dl className="passport-fields">{fields.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value ?? 'Не заполнено'}</dd></div>)}</dl>
-  </section>
+  </section><EnergyPassportPanel api={api} officeId={office.id} initialMonth={month} /></>
 }
 
 export function LiveOffice({ api, session }: { api: Api; session: Session }) {
@@ -157,7 +154,7 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
     {tab === 'analysis' && latest && !filters.availableMonths.includes(filters.month) &&
       <p className="notice">Доступный период — {monthLabel(latest)} <button className="button" onClick={() => filters.update('period', latest)}>Открыть</button></p>}
     {assigned && <p className="notice" role="status">Работа назначена. Инженер увидит её в календаре. <AppLink to="/calendar">Открыть календарь</AppLink></p>}
-    {tab === 'passport' ? <OfficePassport api={api} office={office} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>
+    {tab === 'passport' ? <OfficePassport api={api} office={office} month={filters.month} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>
       : <AnalyticsPanel api={api} id={office.id} resource={filters.resource} month={filters.month} availableMonths={filters.availableMonths}
         assign={canAssign ? (reason, instructions) => setAction({ reason, instructions }) : undefined} />}
     {action && <AssignWork api={api} office={office} initial={action} close={() => setAction(null)} saved={() => { setAction(null); setAssigned(true) }} />}

@@ -6,4 +6,5 @@ RUN uv sync --locked --no-dev
 COPY alembic.ini ./
 COPY migrations migrations
 COPY app app
+COPY ds/national ds/national
 ENV PATH="/srv/.venv/bin:$PATH"

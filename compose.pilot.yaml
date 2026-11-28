@@ -1,0 +1,32 @@
+services:
+  api:
+    environment:
+      POSTCODE_ANALYTICS_PILOT: /srv/pilot/analytics-pilot.json
+      POSTCODE_PILOT_PASSWORD: ${POSTCODE_PILOT_PASSWORD:-local-pilot-demo-only}
+    volumes:
+      - ./fixtures:/srv/pilot:ro
+    command:
+      - sh
+      - -ec
+      - |
+        alembic upgrade head
+        python -m app.cli seed-analytics-pilot
+        python -m app.cli recalculate-pilot
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: [CMD, python, -c, 'from urllib.request import urlopen; urlopen("http://127.0.0.1:8000/healthz", timeout=3)']
+      interval: 3s
+      timeout: 4s
+      retries: 30
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    volumes:
+      - ./fixtures/pilot.Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:${PILOT_WEB_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy

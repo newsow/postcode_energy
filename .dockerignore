@@ -8,3 +8,5 @@
 .aws
 **/node_modules
 **/dist
+ds/national/data
+ds/national/output

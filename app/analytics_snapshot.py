@@ -4,6 +4,7 @@ from sqlalchemy import or_, select
 
 from app.accounting import local_midnight, measured_intervals
 from app.analytics_input import fingerprint, office_features
+from app.pilot_data import pilot_bundle, pilot_inputs
 from app.records import readings_query
 from app.tables import meter_resets, meters, readings
 
@@ -38,7 +39,7 @@ def period_snapshot(db, service_id, office, start, end):
         if interval.period_start < right and interval.period_end_exclusive > left
     ]
 
-    snapshot = fingerprint({
+    version_input = {
         "schema": "backend_snapshot_v1",
         "service_id": service_id,
         "start": start,
@@ -50,6 +51,10 @@ def period_snapshot(db, service_id, office, start, end):
         "reading_revision_ids": revision_ids,
         "resets": resets,
         "intervals": overlapping,
-    })
+    }
+    inputs = pilot_inputs(db, pilot_bundle(), office["id"], start, end)
+    if inputs is not None:
+        version_input["pilot_inputs"] = inputs
+    snapshot = fingerprint(version_input)
     has_non_office_meter = any(row["measurement_scope"] != "office" for row in active_meters)
     return snapshot, has_non_office_meter

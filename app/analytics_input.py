@@ -1,9 +1,12 @@
 import json
+from datetime import datetime, time
 from hashlib import sha256
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from app.accounting import measured_intervals
+from app.pilot_data import pilot_bundle, pilot_inputs
 from app.tables import office_resources, offices, resources
 
 
@@ -19,6 +22,7 @@ def fingerprint(value):
 
 
 def input_rows(db, *, office_id=None, service_id=None):
+    bundle = pilot_bundle()
     query = select(
         offices, office_resources.c.id.label("service_id"), resources.c.id.label("resource"), resources.c.unit,
     ).select_from(office_resources.join(offices).join(resources))
@@ -40,5 +44,14 @@ def input_rows(db, *, office_id=None, service_id=None):
                 weather_series_id=office["weather_series_id"],
                 office_features=office_features(office),
             )
-            row["input_version"] = fingerprint(row)
+            version_input = row
+            if bundle and row["office_id"] in bundle["offices"]:
+                zone = ZoneInfo(row["timezone"])
+                start, end = (datetime.fromisoformat(row[field]).astimezone(zone)
+                              for field in ("period_start", "period_end_exclusive"))
+                if start.time() == end.time() == time.min:
+                    inputs = pilot_inputs(db, bundle, row["office_id"], start.date(), end.date())
+                    if inputs is not None:
+                        version_input = {"meter_input": row, "pilot_inputs": inputs}
+            row["input_version"] = fingerprint(version_input)
             yield row

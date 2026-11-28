@@ -18,6 +18,13 @@ const reasons: Record<string, string> = {
   heat_load_type_not_heating: 'Уточните, выделен ли расход на отопление отдельно от горячей воды.',
   heated_area_missing: 'Уточните отапливаемую площадь отделения.',
   weather_missing: 'За этот период не хватает погодных данных.',
+  thermal_profile_incomplete: 'Нужны отапливаемый объём и данные по замкнутой оболочке.',
+  thermal_boundary_mismatch: 'Паспорт описывает всё здание. Для сравнения нужна оболочка отделения.',
+  activity_missing: 'За этот месяц не хватает данных о режиме работы или посещаемости.',
+  office_area_missing: 'Для расчёта электричества заполните общую площадь отделения.',
+  unknown_equipment_flags: 'Уточните наличие кондиционера и электроотопления.',
+  ambiguous_meter_interval: 'За выбранный период найдено несколько интервалов учёта отделения.',
+  below_expected_range: 'Расход ниже ожидаемого диапазона.',
 }
 const statuses = {
   review_required: { text: 'Требуется проверка', tone: 'red' },
@@ -37,6 +44,32 @@ const percentFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1,
 const percent = (value: string | number | null) => value == null ? '—' : `${percentFormat.format(Number(value))}%`
 const amount = (value: string | number | null | undefined, unit: string) =>
   value == null ? '—' : `${Number(value) === 0 ? '0' : decimalText(value)} ${unit}`
+
+const envelopeLabels: Record<string, string> = {
+  external_walls: 'Наружные стены', windows: 'Окна', doors: 'Двери',
+  upper_boundary: 'Верхнее перекрытие', lower_boundary: 'Нижнее перекрытие', adjacent_walls: 'Смежные стены',
+}
+
+function ThermalPanel({ details }: { details: NonNullable<AnalyticsResult['thermal_details']> }) {
+  const sourceLabel = { synthetic: 'Демонстрационные параметры', estimated: 'Оценочные параметры', observed: 'Данные паспорта' }
+  const fragments = [...details.fragments].sort((a, b) => Number(b.conductance_w_c) - Number(a.conductance_w_c))
+  return <section className="panel">
+    <PanelHeading title="Теплозащита здания" subtitle={sourceLabel[details.source]} />
+    <Summary metrics={[
+      { label: 'Удельная теплозащитная характеристика', value: amount(details.k_envelope, 'Вт/(м³·°C)') },
+      { label: 'Расчёт при утеплении стен', value: amount(details.wall_insulation_expected_gcal, 'Гкал'),
+        hint: 'Ожидаемый расход за тот же месяц при увеличении сопротивления стен в 1,8 раза' },
+    ]} />
+    <div className="panel-body">
+      <h3>Вклад конструкций в теплопередачу</h3>
+      <dl className="passport-fields">{fragments.map((part) => {
+        const [kind, index] = part.name.split(':')
+        return <div key={part.name}><dt>{part.label ?? (envelopeLabels[kind] ?? kind) + (index ? ` · ${index}` : '')}</dt>
+          <dd>{amount(part.conductance_w_c, 'Вт/°C')}</dd></div>
+      })}</dl>
+    </div>
+  </section>
+}
 
 export function useAnalysisFilters(api: Api, officeId?: string) {
   const [params, setParams] = useSearchParams()
@@ -120,12 +153,13 @@ function currentValues(item: PeriodResult, resource: Resource) {
 
 export function PeriodComparison({ results, labels, resource, title, chronological = false, controls }: { results: PeriodResult[]; labels: string[]; resource: Resource; title: string; chronological?: boolean; controls?: ReactNode }) {
   const values = results.map((result) => currentValues(result, resource))
+  const national = results.some(({ analysis }) => analysis.status === 'fulfilled' && analysis.value.model_version?.startsWith('national-ds-v2'))
   const rows = [
     { label: resource === 'water' ? 'Общий расход' : 'Фактический расход', cells: values.map((value) => amount(value.actual, value.unit)) },
     ...(resource === 'water' ? [
       { label: 'Посетители', cells: values.map((value) => value.visitors == null ? 'Нет данных' : count(value.visitors)) },
       { label: 'Литры на посетителя', cells: values.map((value) => value.perVisitor == null ? 'Нет данных для расчёта на посетителя' : amount(value.perVisitor, 'л')) },
-    ] : [{ label: 'Ожидание по истории', cells: values.map((value) => amount(value.expected, value.unit)) }]),
+    ] : [{ label: national ? 'Ожидаемый расход' : 'Ожидание по истории', cells: values.map((value) => amount(value.expected, value.unit)) }]),
     { label: 'Начисление', cells: values.map((value) => amount(value.charge, '₽')) },
   ]
   const [before, after] = values
@@ -200,14 +234,15 @@ function ConsumptionHistory({ api, id, resource, month, otherMonths, current }: 
   </section>
 }
 
-function PeerPanel({ peers }: { peers: AnalyticsResult['peer_comparison'] }) {
+function PeerPanel({ peers, national }: { peers: AnalyticsResult['peer_comparison']; national?: boolean }) {
   const status = peers && peerStatuses[peers.status] || peerStatuses.unavailable
   const unavailable = !peers || peers.status === 'unavailable'
   const noReference = peers?.reason_code === 'nonpositive_peer_reference'
   return <section className="panel">
     <PanelHeading title="Сравнение с аналогами по площади" end={<Badge tone={status.tone}>{noReference ? 'Ориентир недоступен' : status.text}</Badge>} />
     {unavailable ? <p className="panel-foot">{noReference ? 'Расход группы не позволяет рассчитать отклонение.'
-      : 'Группы для сравнения пока недостаточно. Ожидание по истории отделения показано выше.'}
+      : national ? 'Сравнение с аналогами недоступно. Расчётное ожидание показано выше.'
+        : 'Группы для сравнения пока недостаточно. Ожидание по истории отделения показано выше.'}
       {!!peers?.peer_count && ` Найдено аналогов: ${count(peers.peer_count)}.`}</p>
       : <Summary metrics={[
         { label: 'Ориентир', value: amount(peers.median_expected_consumption, unitLabel(peers.unit)) },
@@ -248,13 +283,17 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
     )
   }
   if (data?.expected_consumption != null) {
-    const adjustedWater = isWater && data.model_version?.startsWith('expanded-utilities-batch-water-activity-v1-')
+    const national = data.model_version?.startsWith('national-ds-v2')
+    const adjustedWater = isWater && (national || data.model_version?.startsWith('expanded-utilities-batch-water-activity-v1-'))
+    const expectation = adjustedWater ? 'Ожидаемый расход с учётом посещаемости'
+      : national && resource === 'heat' ? 'Ожидание по тепловому балансу'
+      : national ? 'Ожидание с учётом режима работы' : 'Ожидание по истории'
     metrics.push({
-      label: adjustedWater ? 'Ожидаемый расход с учётом посещаемости' : 'Ожидание по истории',
+      label: expectation,
       value: amount(data.expected_consumption, unit),
       hint: adjustedWater ? 'Учитывает посетителей и рабочие дни за выбранный месяц' : undefined,
     })
-    if (data.expected_consumption_lower != null && data.expected_consumption_upper != null && (isWater || resource === 'heat')) {
+    if (data.expected_consumption_lower != null && data.expected_consumption_upper != null) {
       metrics.push({ label: 'Ожидаемый диапазон', value: `${decimalText(data.expected_consumption_lower)}–${decimalText(data.expected_consumption_upper)} ${unit}` })
     }
     metrics.push({ label: 'Отклонение от ожидания', value: percent(data.deviation_pct) })
@@ -288,6 +327,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
       {data?.analysis_status === 'insufficient_data' && !data.status_reasons.some((code) => reasons[code]) && <p className="panel-foot">Для сравнения за выбранный период не хватает исходных данных.</p>}
       {(!reason || values.actual != null) && (data || values.actual != null) && <Summary metrics={metrics} />}
     </section>
+    {resource === 'heat' && !stale && data?.thermal_details && <ThermalPanel details={data.thermal_details} />}
     {!!data?.hypotheses.length && <section className="panel"><PanelHeading title="Что проверить" />
       {data.hypotheses.map((hypothesis, index) => <div className="hypothesis" key={`${hypothesis.type}/${index}`}>
         <h3>{hypothesis.description}</h3>
@@ -296,7 +336,8 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
         {assign && !stale && <button className="button button-primary" onClick={() => assign(hypothesis.description, hypothesis.recommended_action)}>Назначить проверку</button>}
       </div>)}
     </section>}
-    {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) && <PeerPanel peers={data?.peer_comparison} />}
+    {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) &&
+      <PeerPanel peers={data?.peer_comparison} national={data?.model_version?.startsWith('national-ds-v2')} />}
     {isWater && !reason && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}
       controls={<div className="filters live-filters"><MonthFields month={otherMonth} onChange={setCompare} label="сравнения" /></div>} />}
     {!isWater && !!historyMonths.length && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}

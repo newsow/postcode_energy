@@ -5,11 +5,12 @@ import { AdminAccounts, AdminCatalog } from './Admin'
 import { accountRoles, makeApi, officeUrl } from './backend'
 import type { Session } from './backend'
 import { WorkCalendar } from './Calendar'
+import { EnergyPassportPanel, PassportRequestNotice } from './EnergyPassport'
 import { LiveComparison, LiveOffice, OfficeRegistry } from './live-offices'
 import { LiveReadings } from './live-sections'
 import { Login } from './Login'
 import { MonitoringView } from './monitoring'
-import { AppLink, Breadcrumbs, Empty } from './ui'
+import { AppLink, Breadcrumbs, Empty, PageTitle } from './ui'
 
 const sessionKey = 'postcode-energy.session.v1'
 
@@ -19,7 +20,7 @@ const navigation: Record<Session['role'], { label: string; path: string }[]> = {
   regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
     { label: 'Сравнение', path: '/compare' }, { label: 'Работы', path: '/calendar' }],
   office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }],
-  operator: [{ label: 'Ввод показаний', path: '/readings' }],
+  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Паспорт отделения', path: '/passport' }],
   engineer: [{ label: 'Календарь', path: '/calendar' }],
 }
 
@@ -96,7 +97,12 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
         <Route path="/regions/:regionId/offices/:officeId" element={network || regional ? <LegacyOffice /> : redirect} />
         <Route path="/calendar" element={engineer || officeManager || regional ? <WorkCalendar api={api} engineer={engineer} /> : redirect} />
         <Route path="/work" element={<Navigate to="/calendar" replace />} />
-        <Route path="/readings" element={session.role === 'operator' && session.office_id ? <LiveReadings api={api} officeId={session.office_id} /> : redirect} />
+        <Route path="/readings" element={session.role === 'operator' && session.office_id ? <>
+          <PassportRequestNotice api={api} officeId={session.office_id} /><LiveReadings api={api} officeId={session.office_id} />
+        </> : redirect} />
+        <Route path="/passport" element={session.role === 'operator' && session.office_id ? <>
+          <PageTitle title="Паспорт отделения" /><EnergyPassportPanel api={api} officeId={session.office_id} />
+        </> : redirect} />
         <Route path="/compare" element={network || regional ? <LiveComparison api={api} regionId={session.region_id ?? undefined} /> : redirect} />
         <Route path="*" element={<UnknownPage home={home} />} />
       </Routes>

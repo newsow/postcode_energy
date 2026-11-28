@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 from contextlib import contextmanager
 from datetime import datetime
@@ -8,6 +9,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 from typing import get_args
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from sqlalchemy import select, update
@@ -18,6 +20,8 @@ from app.analytics import AnalyticsImport, import_result
 from app.analytics_input import input_rows
 from app.auth import hasher
 from app.db import snapshot, transaction
+from app.pilot_analytics import recalculate_pilot
+from app.pilot_data import pilot_bundle
 from app.schemas import Contract, Meter, Office, OfficeResource, Reading, Role, Tariff
 from app.tables import (
     contracts, meters, office_resources, office_types, offices, readings, regions,
@@ -85,6 +89,74 @@ def export_intervals(db, stream, office_id=None):
     for row in input_rows(db, office_id=office_id):
         print(json.dumps(row, ensure_ascii=False), file=stream)
 
+
+def seed_pilot(db, bundle, password):
+    if not bundle:
+        raise ValueError("Укажите POSTCODE_ANALYTICS_PILOT")
+    if not 12 <= len(password) <= 256:
+        raise ValueError("Укажите POSTCODE_PILOT_PASSWORD длиной от 12 до 256 знаков")
+    registry = {"heat": ("Тепло", "Gcal", "3000"), "electricity": ("Электричество", "kWh", "8"),
+                "water": ("Вода", "m3", "65")}
+    for resource, (name, unit, _) in registry.items():
+        insert_if_missing(db, resources, dict(id=resource, name=name, unit=unit))
+    for region_id, name in bundle["regions"].items():
+        insert_if_missing(db, regions, dict(id=region_id, name=name))
+    insert_if_missing(db, office_types, dict(id="analytics-pilot-office", name="Демо-отделение"))
+    for office_id, item in bundle["offices"].items():
+        profile = item["profile"]
+        office = Office(id=office_id, office_type_id="analytics-pilot-office", weather_series_id=item["weather_id"],
+                        area_m2=str(profile["area_m2"]), heated_area_m2=str(profile["area_m2"]),
+                        heated_area_source="synthetic", placement_type=profile["placement"],
+                        **{key: item[key] for key in ("region_id", "name", "address", "postal_code",
+                                                     "timezone", "latitude", "longitude")})
+        insert_if_missing(db, offices, office.model_dump())
+    accounts = (
+        ("pilot-seed", "admin", None, None),
+        ("pilot-network", "network_manager", None, None),
+        ("pilot-regional", "regional_manager", None, "murmansk-pilot"),
+        ("pilot-manager", "office_manager", "pilot-183038", None),
+        ("pilot-engineer", "engineer", "pilot-183038", None),
+        ("pilot-operator", "operator", "pilot-183038", None),
+    )
+    for login, role, office_id, region_id in accounts:
+        if db.scalar(select(users.c.id).where(users.c.id == login)) is None:
+            credential = token_urlsafe(32) if login == "pilot-seed" else password
+            insert_if_missing(db, users, dict(id=login, login=login, role=role, office_id=office_id,
+                                              region_id=region_id, password_hash=hasher.hash(credential)))
+    for office_id, item in bundle["offices"].items():
+        start = datetime.fromisoformat(bundle["start"]).replace(tzinfo=ZoneInfo(item["timezone"]))
+        for resource, fields in item["profile"]["resources"].items():
+            if not fields["applicable"]:
+                continue
+            service = f"{office_id}-{resource}"
+            connection = OfficeResource(id=service, office_id=office_id, resource_id=resource)
+            insert_if_missing(db, office_resources, connection.model_dump())
+            meter = Meter(id=f"{service}-m1", office_resource_id=service, serial_number=service, active_from=start,
+                          measurement_scope=fields["measurement_scope"], heat_load_type=fields["heat_load_type"] or "unknown",
+                          include_in_total=fields["measurement_scope"] == "office")
+            insert_if_missing(db, meters, meter.model_dump())
+            fixed = fields["payment_type"] == "fixed"
+            contract = Contract(id=f"{service}-contract", office_resource_id=service, payment_type=fields["payment_type"],
+                                valid_from=start.date(), monthly_amount_rub="60000" if fixed else None)
+            insert_if_missing(db, contracts, dict(contract.model_dump(), author_id="pilot-seed"))
+            if not fixed:
+                tariff = Tariff(id=f"{service}-rate", contract_id=contract.id, valid_from=start.date(),
+                                rate_rub_per_unit=registry[resource][2])
+                insert_if_missing(db, tariffs, dict(tariff.model_dump(), author_id="pilot-seed"))
+    for row in bundle["readings"]:
+        observed = datetime.fromisoformat(row["local_date"]).replace(tzinfo=ZoneInfo(row["timezone"]))
+        reading = Reading(id=f"{row['meter_id']}-{observed:%Y%m%d}", meter_id=row["meter_id"],
+                          observed_at=observed, value=row["value"], quality=row["quality"], source="synthetic")
+        inserted = db.scalar(insert(readings).values(
+            id=reading.id, meter_id=reading.meter_id, observed_at=observed, voided=False,
+        ).on_conflict_do_nothing(index_elements=[readings.c.id]).returning(readings.c.id))
+        if inserted:
+            insert_if_missing(db, revisions, dict(
+                reading.model_dump(exclude={"id", "meter_id"}), id=f"{reading.id}-r1", reading_id=reading.id,
+                revision=1, voided=False, author_id="pilot-seed",
+            ))
+
+
 write_connection = contextmanager(transaction)
 read_connection = contextmanager(snapshot)
 
@@ -98,6 +170,10 @@ def main():
     user.add_argument("--office-id")
     user.add_argument("--region-id")
     commands.add_parser("seed-demo")
+    commands.add_parser("seed-analytics-pilot")
+    recalculate = commands.add_parser("recalculate-pilot")
+    recalculate.add_argument("--office-id", action="append", default=[])
+    recalculate.add_argument("--month", help="Начало локального месяца YYYY-MM-01")
     export = commands.add_parser("export-ds")
     export.add_argument("--office-id")
     import_ds = commands.add_parser("import-ds")
@@ -120,6 +196,13 @@ def main():
         elif args.command == "seed-demo":
             with write_connection() as db:
                 seed_demo(db)
+        elif args.command == "seed-analytics-pilot":
+            with write_connection() as db:
+                seed_pilot(db, pilot_bundle(), os.environ.get("POSTCODE_PILOT_PASSWORD", ""))
+        elif args.command == "recalculate-pilot":
+            with write_connection() as db:
+                counts = recalculate_pilot(db, pilot_bundle(), args.office_id, args.month)
+            print(json.dumps(counts))
         elif args.command == "export-ds":
             with read_connection() as db:
                 export_intervals(db, sys.stdout, args.office_id)

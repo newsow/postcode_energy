@@ -53,6 +53,7 @@ export interface AnalyticsResult {
   timezone: string
   unit: string
   actual_consumption: Decimal
+  model_type?: string | null
   model_version?: string | null
   expected_consumption: Decimal
   expected_consumption_lower: Decimal
@@ -73,6 +74,12 @@ export interface AnalyticsResult {
     reason_code?: string | null
   } | null
   usage_indicators?: { visitors: number | null; liters_per_visitor: Decimal } | null
+  thermal_details?: {
+    source: 'synthetic' | 'estimated' | 'observed'
+    k_envelope: Decimal
+    fragments: { name: string; label?: string | null; conductance_w_c: Decimal }[]
+    wall_insulation_expected_gcal: Decimal
+  } | null
 }
 
 export interface Consumption {

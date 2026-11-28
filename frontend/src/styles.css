@@ -240,6 +240,18 @@ svg { flex: none; }
 .form input, .form select, .form textarea { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); padding: 8px 10px; }
 .form textarea { resize: vertical; }
 .form .form-error { color: var(--red); }
+.energy-fields, .energy-fragment { min-inline-size: 0; margin: 0; }
+.energy-fields { border: 0; padding: 0; display: grid; gap: 12px; }
+.energy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.energy-fragment { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.energy-fragment > button { margin-top: 10px; }
+.energy-missing { margin: 4px 0 0; padding-inline-start: 22px; }
+.energy-passport > .panel-heading, .energy-passport-actions, .form.energy-passport-request { flex-wrap: wrap; }
+.energy-passport-actions, .form.energy-passport-request { display: flex; align-items: center; gap: 8px; }
+.form.energy-passport-request select { width: auto; max-width: 100%; }
+.form.energy-passport-request button { white-space: normal; }
+.form .energy-check { display: flex; align-items: center; }
+.form .energy-check input { width: auto; }
 ul.form-error { padding-left: 18px; }
 .notice { color: var(--green); background: var(--green-bg); border-radius: 4px; padding: 10px 14px; }
 

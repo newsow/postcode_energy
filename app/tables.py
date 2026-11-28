@@ -59,6 +59,25 @@ users = Table(
         name="user_role_scope",
     ),
 )
+thermal_passport_revisions = Table(
+    "thermal_passport_revisions", metadata,
+    Column("office_id", String(64), ForeignKey("offices.id"), primary_key=True),
+    Column("version", Integer, primary_key=True), Column("payload", JSONB, nullable=False),
+    ref("author_id", "users"), Column("created_at", timestamp, nullable=False, server_default=text("now()")),
+)
+office_activity_revisions = Table(
+    "office_activity_revisions", metadata,
+    Column("office_id", String(64), ForeignKey("offices.id"), primary_key=True),
+    Column("month", Date, primary_key=True), Column("version", Integer, primary_key=True),
+    Column("payload", JSONB, nullable=False), ref("author_id", "users"),
+    Column("created_at", timestamp, nullable=False, server_default=text("now()")),
+)
+passport_completion_requests = Table(
+    "passport_completion_requests", metadata,
+    Column("office_id", String(64), ForeignKey("offices.id"), primary_key=True),
+    ref("assignee_id", "users"), ref("requested_by", "users"),
+    Column("requested_at", timestamp, nullable=False, server_default=text("now()")),
+)
 sessions = Table(
     "sessions", metadata, Column("token_hash", String(64), primary_key=True),
     ref("user_id", "users"), Column("expires_at", timestamp, nullable=False),
