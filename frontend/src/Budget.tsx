@@ -98,11 +98,11 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
       {!!names?.error && <p className="notice" role="alert">{apiMessage(names.error)}</p>}
       {!!failed.length && <div className="notice" role="alert">{failed.map(msg => <p key={msg}>{msg}</p>)}<button className="button" onClick={() => setRetry(n => n + 1)}>Повторить</button></div>}
       <Summary metrics={[
-        { label: 'Известные начисления', value: now?.charge == null ? 'Нет данных' : rubles(now.charge),
+        { label: 'Известные начисления', tone: now?.charge != null ? 'info' : undefined, value: now?.charge == null ? 'Нет данных' : rubles(now.charge),
           hint: now && (!office || now.charge != null) ? `Полный расчёт: ${now.billed} из ${now.total}` : undefined },
-        { label: 'Потенциал снижения платежей', value: rubles(now?.potential ?? null), hint: 'За выбранный месяц' },
+        { label: 'Потенциал снижения платежей', tone: now?.potential != null ? 'positive' : undefined, value: rubles(now?.potential ?? null), hint: 'За выбранный месяц' },
         office ? { label: 'Тип оплаты', value: ({ fixed: 'Фиксированная', metered: 'По счётчику', mixed: 'Смешанная' }[now?.payment ?? ''] ?? 'Нет данных') }
-          : { label: 'Отделения с отклонениями', value: now?.deviations == null ? 'Нет оценки' : count(now.deviations), hint: now ? `Оценено: ${now.assessed} из ${now.total}` : undefined },
+          : { label: 'Отделения с отклонениями', tone: now?.deviations ? 'warning' : undefined, value: now?.deviations == null ? 'Нет оценки' : count(now.deviations), hint: now ? `Оценено: ${now.assessed} из ${now.total}` : undefined },
       ]} />
       {!anyCharges && !failed.length && <p className="budget-data-note">За {monthLabel(months[0])} — {monthLabel(month)} в отчётах нет сумм начислений по выбранному ресурсу.</p>}
       <div className="budget-history" data-single={!anyCharges && !showRegionChart}>

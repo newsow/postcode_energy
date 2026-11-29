@@ -32,11 +32,28 @@ for (const role of ['regional_manager', 'network_manager'] as const) {
     const titles = await page.locator('h2').allTextContents()
     expect(titles.indexOf('Что проверить')).toBeLessThan(titles.indexOf('Расход по месяцам'))
     const assign = page.getByRole('button', { name: 'Назначить проверку' })
-    if (role === 'network_manager') await expect(assign).toHaveCount(0)
-    else {
-      await assign.click()
-      await expect(page.getByLabel('Причина')).toHaveValue(analysis.hypotheses[0].description)
-      await expect(page.getByLabel('Что проверить')).toHaveValue(analysis.hypotheses[0].recommended_action)
-    }
+    await assign.click()
+    await expect(page.getByLabel('Причина')).toHaveValue(analysis.hypotheses[0].description)
+    await expect(page.getByLabel('Что проверить')).toHaveValue(analysis.hypotheses[0].recommended_action)
   })
 }
+
+test('Расход за шесть месяцев оставляет разрыв, паспорт сохраняет перерыв и дни закрытия', async ({ page }) => {
+  await app(page, 'network_manager', (path) => {
+    if (path === '/offices/office-0') return { json: { id: 'office-0', name: 'Казань 0', region_id: 'rt', address: 'ул. Мира',
+      work_schedule: 'пн, выходной вт, открыто: 09:00 - 17:00, перерыв: 12:00 - 13:00 ср, открыто: 10:00 - 19:00' } }
+  })
+  await page.goto('/offices/office-0?resource=electricity&period=2025-09')
+  const chart = page.getByRole('figure', { name: 'Расход и ожидание' })
+  await expect(chart.locator('.series-line').first()).toHaveAttribute('d', /^\s*M[^L]+M[^L]+$/)
+  await chart.getByRole('button', { name: /август/ }).click()
+  await expect(chart.locator('.chart-readout')).toContainText('Факт Нет данных')
+  const month = (await page.getByRole('combobox', { name: 'Месяц', exact: true }).boundingBox())!
+  const assign = (await page.getByRole('button', { name: 'Назначить инженера' }).boundingBox())!
+  expect(Math.abs(assign.y + assign.height - month.y - month.height)).toBeLessThan(2)
+  await page.getByRole('button', { name: 'Паспорт отделения' }).click()
+  const days = page.locator('.office-hours li')
+  await expect(days).toHaveCount(3)
+  await expect(days.nth(0)).toContainText('выходной')
+  await expect(days.nth(1)).toContainText('перерыв: 12:00 - 13:00')
+})

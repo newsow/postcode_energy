@@ -55,12 +55,12 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
     {directory?.error && <p className="notice" role="alert">{apiMessage(directory.error)}</p>}
     {!!result?.error && <p className="notice" role="alert">{apiMessage(result.error)}</p>}
     <Summary metrics={[
-      { label: 'Начисления', value: data ? rubles(totalAmount(rows, 'charge')) : '—',
+      { label: 'Начисления', tone: totalAmount(rows, 'charge') != null ? 'info' : undefined, value: data ? rubles(totalAmount(rows, 'charge')) : '—',
         hint: rows.some((item) => item.charge != null) ? `Полный расчёт у ${count(rows.reduce((sum, item) => sum + item.billed, 0))} из ${count(offices.length)} отделений` : undefined },
-      { label: 'Потенциал снижения платежей', value: data ? rubles(totalAmount(rows, 'potential')) : '—' },
-      { label: regionId ? 'Отделения с отклонениями' : 'Регионы с отклонениями',
+      { label: 'Потенциал снижения платежей', tone: totalAmount(rows, 'potential') != null ? 'positive' : undefined, value: data ? rubles(totalAmount(rows, 'potential')) : '—' },
+      { tone: attention.length ? 'warning' : undefined, label: regionId ? 'Отделения с отклонениями' : 'Регионы с отклонениями',
         value: data && assessed ? count(regionId ? rows.reduce((sum, row) => sum + row.deviations, 0) : attention.length) : '—' },
-      { label: 'Отделения с оценкой', value: data ? coverage(assessed, offices.length) : '—',
+      { label: 'Отделения с оценкой', tone: data ? 'info' : undefined, value: data ? coverage(assessed, offices.length) : '—',
         hint: data && offices.length ? `${count(assessed)} из ${count(offices.length)} отделений` : undefined },
     ]} />
     {regionId ? <div className="network-layout live-region-layout">

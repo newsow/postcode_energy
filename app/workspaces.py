@@ -142,8 +142,8 @@ class WorkTask(TaskInput):
 
 
 def manager_only(user):
-    if user["role"] not in {"office_manager", "regional_manager"}:
-        raise HTTPException(403, "Task assignment requires a local manager")
+    if user["role"] not in {"office_manager", "regional_manager", "network_manager"}:
+        raise HTTPException(403, "Task assignment requires a manager")
 
 
 def engineers_query(office):
@@ -155,6 +155,7 @@ def engineers_query(office):
 
 @router.get("/offices/{office_id}/available-engineers")
 def available_engineers(office_id: Id, db: Db, user: User) -> list[dict[str, str]]:
+    """Engineers available to a network, regional or office manager for this office."""
     manager_only(user)
     office = office_row(db, user, office_id)
     return db.execute(engineers_query(office).order_by(users.c.login)).mappings().all()
@@ -173,6 +174,7 @@ task_query = select(
 
 @router.get("/work-tasks")
 def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[WorkTask]:
+    """List work in the manager's scope, or assigned to the current engineer."""
     if user["role"] == "engineer":
         query = task_query.where(maintenance_tasks.c.assignee_id == user["id"])
     else:
@@ -184,6 +186,7 @@ def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> lis
 
 @router.post("/work-tasks", status_code=201)
 def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
+    """Assign an eligible engineer to an active office in the manager's scope."""
     manager_only(user)
     office = office_row(db, user, body.office_id, active=True)
     get_row(db, engineers_query(office).where(users.c.id == body.assignee_id).with_for_update())

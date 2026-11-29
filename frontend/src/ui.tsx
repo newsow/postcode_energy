@@ -12,9 +12,9 @@ export function AppLink({ to, query, ...props }: Omit<ComponentProps<typeof Link
   return <Link to={{ pathname: to, search: params.toString() }} {...props} />
 }
 
-export function Breadcrumbs({ items }: { items: { label: string; to?: string; action?: () => void }[] }) {
+export function Breadcrumbs({ items }: { items: { label: string; to?: string; query?: Record<string, string>; action?: () => void }[] }) {
   return <nav aria-label="Хлебные крошки"><ol className="breadcrumbs">{items.map((item, i) => <li key={i}>
-    {item.to ? <AppLink to={item.to}>{item.label}</AppLink> : item.action ? <button type="button" onClick={item.action}>{item.label}</button> : <span aria-current="page">{item.label}</span>}
+    {item.to ? <AppLink to={item.to} query={item.query}>{item.label}</AppLink> : item.action ? <button type="button" onClick={item.action}>{item.label}</button> : <span aria-current="page">{item.label}</span>}
   </li>)}</ol></nav>
 }
 
@@ -29,11 +29,11 @@ export function PageTitle({ title, context, children }: { title: string; context
   </div>
 }
 
-export interface Metric { label: string; value: string | number; hint?: string; note?: ReactNode; id?: string }
+export interface Metric { label: string; value: string | number; hint?: string; note?: ReactNode; id?: string; tone?: 'info' | 'warning' | 'positive' | 'muted' }
 
 export function Summary({ metrics }: { metrics: Metric[] }) {
   return <dl className="summary" aria-label="Сводные показатели">
-    {metrics.map(({ label, value, hint, note, id }) => <div key={label} className="metric">
+    {metrics.map(({ label, value, hint, note, id, tone }) => <div key={label} className="metric" data-tone={tone}>
       <dt>{label}</dt><dd data-testid={id} data-missing={value === 'Нет оценки' || value === 'Нет данных'}>{value}</dd>
       {hint && <dd className="metric-hint">{hint}</dd>}
       {note}
