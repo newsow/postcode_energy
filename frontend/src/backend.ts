@@ -93,7 +93,7 @@ export interface MeterRecord { id: string; serial_number: string }
 export interface ReadingRecord { id: string; meter_id: string; observed_at: string; value: Decimal; quality: string }
 
 export class ApiError extends Error {
-  constructor(public status: number) { super(`HTTP ${status}`) }
+  constructor(public status: number, public detail?: unknown) { super(`HTTP ${status}`) }
 }
 
 const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '') + '/api/v1'
@@ -103,7 +103,10 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   if (init.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(apiBase + path, { ...init, headers })
-  if (!response.ok) throw new ApiError(response.status)
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null)
+    throw new ApiError(response.status, payload?.detail)
+  }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 

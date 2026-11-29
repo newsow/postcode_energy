@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { apiMessage, decimalText, listAll, localMonthBounds, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
 import type { Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord, Session } from './backend'
 import { AnalysisFilters, AnalyticsPanel, loadPeriod, MonthFields, PeriodComparison, useAnalysisFilters } from './office-analysis'
 import { ComparisonHistory } from './ComparisonHistory'
+import { HeatSupply } from './HeatSupply'
 import { matchesOffice, OfficeFilters, OfficePicker, StatusFilter } from './OfficePicker'
 import { officeState, type MonitoringData } from './monitoring-data'
 import { usePages } from './list-search'
@@ -62,8 +63,9 @@ export function OfficeRegistry({ api, session }: { api: Api; session: Session })
   </>
 }
 
+type WorkDraft = { reason: string; instructions: string; title?: string }
 function AssignWork({ api, office, initial, close, saved }: {
-  api: Api; office: OfficeRecord; initial: { reason: string; instructions: string }; close: () => void; saved: () => void
+  api: Api; office: OfficeRecord; initial: WorkDraft; close: () => void; saved: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -88,7 +90,7 @@ function AssignWork({ api, office, initial, close, saved }: {
       : <form className="form" onSubmit={submit}>
         <p>{office.name} · {office.address}</p>
         <label>Вид работы<select name="kind">{Object.entries(workKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
-        <label>Название<input name="title" defaultValue={initial.instructions ? 'Проверка по аналитике' : ''} maxLength={200} required /></label>
+        <label>Название<input name="title" defaultValue={initial.title ?? (initial.instructions ? 'Проверка по аналитике' : '')} maxLength={200} required /></label>
         <label>Инженер<select name="assignee_id" defaultValue={engineers.length === 1 ? engineers[0].id : ''} required><option value="" disabled>Выберите инженера</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
         <label>Дата и время в отделении<input name="due_at" type="datetime-local" required /></label>
         <label>Причина<input name="reason" defaultValue={initial.reason} maxLength={1000} required /></label>
@@ -97,6 +99,15 @@ function AssignWork({ api, office, initial, close, saved }: {
         <div className="dialog-actions"><button type="button" className="button" onClick={close}>Отмена</button><button className="button button-primary" disabled={busy}>Назначить</button></div>
       </form>}
   </Dialog>
+}
+
+function WorkSchedule({ value }: { value: string }) {
+  // Published schedules often join all weekdays with spaces, including prose about lunch breaks.
+  const lines = value.trim().split(/(?:[;\n]+|\s+(?=(?:пн|вт|ср|чт|пт|сб|вс)\s*,))/iu).filter(Boolean)
+  return <ul className="office-hours">{lines.map((line, i) => {
+    const day = /^(пн|вт|ср|чт|пт|сб|вс)\s*,\s*(?:открыто:\s*)?(.+)$/iu.exec(line.trim())
+    return <li key={i}>{day ? <><b>{day[1]}</b><span>{day[2]}</span></> : line.trim()}</li>
+  })}</ul>
 }
 
 function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
@@ -110,7 +121,7 @@ function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
     ['Индекс', office.postal_code], ['Адрес', office.address],
     ['Общая площадь', office.area_m2 == null ? null : `${decimalText(office.area_m2)} м²`],
     ['Отапливаемая площадь', office.heated_area_m2 == null ? null : `${decimalText(office.heated_area_m2)} м²`],
-    ['Этажность', office.floors], ['Режим работы', office.work_schedule], ['Часовой пояс', office.timezone],
+    ['Этажность', office.floors], ['Режим работы', office.work_schedule ? <WorkSchedule value={office.work_schedule} /> : null], ['Часовой пояс', office.timezone],
     ['Размещение', ({ detached: 'Отдельно стоящее', embedded: 'Встроенное помещение' }[office.placement_type ?? ''] ?? office.placement_type)],
     ...definitions.map((field) => [field.name, values[field.id]]),
   ] as const
@@ -122,15 +133,24 @@ function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
 
 export function LiveOffice({ api, session }: { api: Api; session: Session }) {
   const { officeId = '' } = useParams()
-  const [tab, setTab] = useState<'analysis' | 'passport'>('analysis')
-  const [action, setAction] = useState<{ reason: string; instructions: string } | null>(null)
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') ?? 'analysis'
+  const [action, setAction] = useState<WorkDraft | null>(null)
   const [assigned, setAssigned] = useState(false)
-  const filters = useAnalysisFilters(api, officeId)
+  const filters = useAnalysisFilters(api, officeId, tab !== 'heat-supply')
+  function setTab(nextTab: string) {
+    const next = new URLSearchParams(params)
+    if (nextTab === 'analysis') next.delete('tab')
+    else next.set('tab', nextTab)
+    if (nextTab === 'heat-supply') next.set('period', filters.month)
+    setParams(next)
+    setAssigned(false)
+  }
   const latest = filters.availableMonths.at(-1)
   const load = useCallback((signal: AbortSignal) => api<OfficeRecord>(officeUrl(officeId), { signal }), [api, officeId])
   const query = useApiQuery(load)
   const office = query?.data
-  const canAssign = session.role === 'regional_manager' && session.region_id === office?.region_id || session.role === 'office_manager' && session.office_id === officeId
+  const canAssign = session.role === 'network_manager' || session.role === 'regional_manager' && session.region_id === office?.region_id || session.role === 'office_manager' && session.office_id === officeId
 
   const regionId = office?.region_id
   const regionName = useApiQuery(useCallback(async (signal: AbortSignal) => {
@@ -143,21 +163,28 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
   return <>
     <Breadcrumbs items={[
       ...(session.role === 'network_manager' ? [{ label: 'Обзор сети', to: '/' }] : []),
-      ...(session.role !== 'office_manager' ? [{ label: regionName?.data ?? 'Регион отделения', to: '/regions/' + encodeURIComponent(office.region_id) }] : []),
+      ...(params.get('from') === 'suppliers' && session.role !== 'office_manager' ? [
+        { label: 'Контроль поставщиков', to: '/suppliers' },
+        ...(session.role === 'network_manager' ? [{ label: regionName?.data ?? 'Регион отделения', to: '/suppliers', query: { region: office.region_id } }] : []),
+      ] : session.role !== 'office_manager' ? [{ label: regionName?.data ?? 'Регион отделения', to: '/regions/' + encodeURIComponent(office.region_id) }] : []),
       { label: office.name },
     ]} />
     <PageTitle title={office.name} context={office.address}>
       {tab === 'analysis' && <AnalysisFilters filters={filters} />}
-      {canAssign && <button className="button button-primary" onClick={() => setAction({ reason: '', instructions: '' })}>Назначить инженера</button>}
+      {tab === 'heat-supply' && <div className="filters live-filters"><MonthFields month={filters.month} onChange={v => filters.update('period', v)} /></div>}
+      {canAssign && tab !== 'heat-supply' && <button className="button button-primary" onClick={() => setAction({ reason: '', instructions: '' })}>Назначить инженера</button>}
     </PageTitle>
     <div className="section-tabs" aria-label="Раздел карточки">
       <button aria-pressed={tab === 'analysis'} onClick={() => setTab('analysis')}>Аналитика</button>
+      <button aria-pressed={tab === 'heat-supply'} onClick={() => setTab('heat-supply')}>Поставка тепла</button>
       <button aria-pressed={tab === 'passport'} onClick={() => setTab('passport')}>Паспорт отделения</button>
     </div>
     {tab === 'analysis' && latest && !filters.availableMonths.includes(filters.month) &&
       <p className="notice">Доступный период — {monthLabel(latest)} <button className="button" onClick={() => filters.update('period', latest)}>Открыть</button></p>}
     {assigned && <p className="notice" role="status">Работа назначена. Инженер увидит её в календаре. <AppLink to="/calendar">Открыть календарь</AppLink></p>}
-    {tab === 'passport' ? <OfficePassport api={api} office={office} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>
+    {tab === 'heat-supply' ? <HeatSupply api={api} office={office} month={filters.month}
+      assign={canAssign ? (reason, instructions) => setAction({ title: 'Проверка поставки тепла', reason, instructions }) : undefined} />
+      : tab === 'passport' ? <OfficePassport api={api} office={office} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>
       : <AnalyticsPanel api={api} id={office.id} resource={filters.resource} month={filters.month} availableMonths={filters.availableMonths}
         assign={canAssign ? (reason, instructions) => setAction({ reason, instructions }) : undefined} />}
     {action && <AssignWork api={api} office={office} initial={action} close={() => setAction(null)} saved={() => { setAction(null); setAssigned(true) }} />}

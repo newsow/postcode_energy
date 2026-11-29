@@ -1,3 +1,4 @@
+import { lastSixMonths, MonthlyLines } from './MonthlyLines'
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -38,11 +39,11 @@ const percent = (value: string | number | null) => value == null ? '—' : `${pe
 const amount = (value: string | number | null | undefined, unit: string) =>
   value == null ? '—' : `${Number(value) === 0 ? '0' : decimalText(value)} ${unit}`
 
-export function useAnalysisFilters(api: Api, officeId?: string) {
+export function useAnalysisFilters(api: Api, officeId?: string, enabled = true) {
   const [params, setParams] = useSearchParams()
   const [fallbackMonth, setFallbackMonth] = useState(monthNow)
-  const load = useCallback((signal: AbortSignal) => api<AnalysisPeriod[]>(officeId
-    ? `/analysis-periods?${new URLSearchParams({ office_id: officeId })}` : '/analysis-periods', { signal }), [api, officeId])
+  const load = useCallback((signal: AbortSignal) => enabled ? api<AnalysisPeriod[]>(officeId
+    ? `/analysis-periods?${new URLSearchParams({ office_id: officeId })}` : '/analysis-periods', { signal }) : Promise.resolve([]), [api, officeId, enabled])
   const periods = useApiQuery(load)
   const choices = periods?.data ?? []
   const requested = params.get('resource')
@@ -120,13 +121,14 @@ function currentValues(item: PeriodResult, resource: Resource) {
 
 export function PeriodComparison({ results, labels, resource, title, chronological = false, controls }: { results: PeriodResult[]; labels: string[]; resource: Resource; title: string; chronological?: boolean; controls?: ReactNode }) {
   const values = results.map((result) => currentValues(result, resource))
+  const unit = values[0].unit
   const rows = [
-    { label: resource === 'water' ? 'Общий расход' : 'Фактический расход', cells: values.map((value) => amount(value.actual, value.unit)) },
+    { label: resource === 'water' ? 'Общий расход' : 'Фактический расход', unit, values: values.map(v => v.actual) },
     ...(resource === 'water' ? [
-      { label: 'Посетители', cells: values.map((value) => value.visitors == null ? 'Нет данных' : count(value.visitors)) },
-      { label: 'Литры на посетителя', cells: values.map((value) => value.perVisitor == null ? 'Нет данных для расчёта на посетителя' : amount(value.perVisitor, 'л')) },
-    ] : [{ label: 'Ожидание по истории', cells: values.map((value) => amount(value.expected, value.unit)) }]),
-    { label: 'Начисление', cells: values.map((value) => amount(value.charge, '₽')) },
+      { label: 'Посетители', unit: 'чел.', values: values.map(v => v.visitors) },
+      { label: 'Литры на посетителя', unit: 'л', values: values.map(v => v.perVisitor) },
+    ] : [{ label: 'Ожидание по истории', unit, values: values.map(v => v.expected) }]),
+    { label: 'Начисление', unit: '₽', values: values.map(v => v.charge) },
   ]
   const [before, after] = values
   function trend(one: string | number | null | undefined, two: string | number | null | undefined) {
@@ -138,10 +140,21 @@ export function PeriodComparison({ results, labels, resource, title, chronologic
   const intensityTrend = resource === 'water' && chronological && before && after ? trend(before.perVisitor, after.perVisitor) : null
   return <section className="panel">
     <PanelHeading title={title} end={controls} />
-    <div className="table-scroll"><table className="data-table comparison-data">
-      <thead><tr><th>Показатель</th>{labels.map((label, index) => <th key={index}>{label}</th>)}</tr></thead>
-      <tbody>{rows.map((row) => <tr key={row.label}><th scope="row">{row.label}</th>{row.cells.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody>
-    </table></div>
+    {chronological ? <>
+      <div className="series-legend period-legend">{labels.map((label, i) => <span key={i} data-series={i}>{label}</span>)}</div>
+      <div className="period-columns">{rows.map(row => {
+        const maximum = Math.max(0, ...row.values.map(v => Number(v ?? 0)))
+        return <figure key={row.label} aria-label={row.label}><figcaption>{row.label}<small>{row.unit}</small></figcaption>
+          <div className="column-pair">{row.values.map((value, i) => <div key={i} data-series={i}>
+            <div className="column-space"><span className="column-number">{value == null ? 'Нет данных' : Number(value).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}</span>
+              {value != null && <i style={{ height: maximum > 0 ? (72 * Number(value) / maximum) + 'px' : '0px' }} />}</div>
+            <small>{labels[i]}</small>
+          </div>)}</div>
+        </figure>
+      })}</div></> : <div className="table-scroll"><table className="data-table comparison-data">
+      <thead><tr><th>Показатель</th>{labels.map((label, i) => <th key={i} data-series={i}>{label}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.label}><th scope="row">{row.label}</th>{row.values.map((v, i) => <td key={i}>{amount(v, row.unit)}</td>)}</tr>)}</tbody>
+    </table></div>}
     {labels.map((label, index) => {
       const result = results[index]
       const unavailable = result.analysis.status === 'rejected' && !isNotFound(result.analysis.reason) ? 'не удалось загрузить аналитику'
@@ -169,34 +182,25 @@ function ConsumptionHistory({ api, id, resource, month, otherMonths, current }: 
   api: Api; id: string; resource: Resource; month: string; otherMonths: string[]; current?: AnalyticsResult
 }) {
   const monthsKey = otherMonths.join(',')
-  const load = useCallback((signal: AbortSignal) => Promise.allSettled(monthsKey.split(',').map((period) => {
+  const load = useCallback((signal: AbortSignal) => Promise.allSettled(monthsKey.split(',').filter(Boolean).map(period => {
     const params = new URLSearchParams({ resource, ...localMonthBounds(period) })
-    return api<AnalyticsResult>(`${officeUrl(id)}/analytics?${params}`, { signal })
+    return api<AnalyticsResult>(officeUrl(id) + '/analytics?' + params, { signal })
   })), [api, id, resource, monthsKey])
   const query = useApiQuery(load)
-  const rows = [...(query?.data ?? []).flatMap((entry) => entry.status === 'fulfilled' ? [entry.value] : []), ...(current ? [current] : [])]
-    .filter((entry) => entry.freshness_status !== 'stale' && entry.actual_consumption != null)
-    .sort((first, second) => first.period_start.localeCompare(second.period_start))
-  if (rows.length < 2) return null
-  const maximum = Math.max(1, ...rows.flatMap((row) => [Number(row.actual_consumption), Number(row.expected_consumption)]))
-  const unit = unitLabel(rows[0].unit)
-  return <section className="panel">
-    <PanelHeading title="Расход по месяцам" subtitle={unit} end={<div className="history-legend"><span>Факт</span><span>Ожидание</span></div>} />
-    <dl className="history-rows">
-      {rows.map((row) => {
-        const key = row.period_start.slice(0, 7)
-        return <div key={key} className="history-row" data-selected={key === month}>
-          <dt>{monthLabel(key)}</dt><dd>
-            {([{ name: 'Факт', kind: 'actual', value: row.actual_consumption },
-              { name: 'Ожидание', kind: 'expected', value: row.expected_consumption }]).map(({ name, kind, value }) =>
-              value != null && <div key={kind} className="history-value" data-kind={kind}>
-                <span className="history-bar" aria-hidden="true" style={{ width: `${Number(value) / maximum * 100}%` }} />
-                <span className="history-number"><span className="sr-only">{name} </span>{amount(value, unit)}</span>
-              </div>)}
-          </dd>
-        </div>
-      })}
-    </dl>
+  const months = lastSixMonths(month)
+  const unit = resources[resource].unit
+  function points(field: 'actual_consumption' | 'expected_consumption') {
+    return months.map(period => {
+      const entry = query?.data?.[otherMonths.indexOf(period)]
+      const row = period === month ? current : entry?.status === 'fulfilled' ? entry.value : undefined
+      const value = row?.freshness_status === 'stale' ? null : row?.[field]
+      return { value: value == null ? null : Number(value), label: row?.freshness_status === 'stale' ? 'Устарело' : entry?.status === 'rejected' ? 'Ошибка загрузки' : 'Нет данных' }
+    })
+  }
+  return <section className="panel"><PanelHeading title="Расход по месяцам" subtitle={monthLabel(months[0]) + ' — ' + monthLabel(month) + ', ' + unit} />
+    {query ? <MonthlyLines title="Расход и ожидание" months={months} unit={unit} series={[
+      { name: 'Факт', points: points('actual_consumption') }, { name: 'Ожидание', points: points('expected_consumption') },
+    ]} /> : <p className="panel-foot" role="status">Загружаем историю расхода…</p>}
   </section>
 }
 
@@ -237,7 +241,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
   const unit = data ? unitLabel(data.unit) : values.unit
   const isWater = resource === 'water'
   const metrics: Metric[] = [
-    { label: isWater ? 'Общий расход' : 'Фактический расход', value: amount(data?.actual_consumption ?? values.actual, unit) },
+    { label: isWater ? 'Общий расход' : 'Фактический расход', tone: values.actual != null ? 'info' : undefined, value: amount(data?.actual_consumption ?? values.actual, unit) },
   ]
   if (isWater) {
     metrics.push(
@@ -257,13 +261,13 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
     if (data.expected_consumption_lower != null && data.expected_consumption_upper != null && (isWater || resource === 'heat')) {
       metrics.push({ label: 'Ожидаемый диапазон', value: `${decimalText(data.expected_consumption_lower)}–${decimalText(data.expected_consumption_upper)} ${unit}` })
     }
-    metrics.push({ label: 'Отклонение от ожидания', value: percent(data.deviation_pct) })
+    metrics.push({ label: 'Отклонение от ожидания', tone: !stale && data.analysis_status === 'review_required' ? 'warning' : undefined, value: percent(data.deviation_pct) })
   }
   const paymentLabel = { metered: 'По счётчику', fixed: 'Фиксированный платёж', mixed: 'Смешанная оплата' }
   const billing = bill.status === 'fulfilled' ? bill.value : undefined
   const partial = billing?.billing_status === 'partial'
   const amountDue = partial ? billing?.known_charge_rub : billing?.charge_rub
-  const historyMonths = availableMonths.filter((entry) => entry !== month).slice(-5)
+  const historyMonths = lastSixMonths(month).slice(0, -1).filter(entry => availableMonths.includes(entry))
   const earlierMonth = availableMonths.filter((entry) => entry < month).at(-1)
   const otherMonth = (compare === month ? null : compare) ?? earlierMonth ?? availableMonths.find((entry) => entry > month) ?? previousMonth(month)
 
@@ -299,7 +303,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
     {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) && <PeerPanel peers={data?.peer_comparison} />}
     {isWater && !reason && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}
       controls={<div className="filters live-filters"><MonthFields month={otherMonth} onChange={setCompare} label="сравнения" /></div>} />}
-    {!isWater && !!historyMonths.length && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}
+    {(!!historyMonths.length || data?.actual_consumption != null) && <ConsumptionHistory api={api} id={id} resource={resource} month={month} otherMonths={historyMonths} current={data} />}
     {(!reason || amountDue != null || bill.status === 'rejected' || billing?.payment_type) && <section className="panel"><PanelHeading title="Начисление за период" />
       <div className="panel-body">{bill.status === 'rejected' && !isNotFound(bill.reason) ? <p role="alert">{apiMessage(bill.reason)}</p>
         : <dl className="charge-summary"><div><dt>{partial ? 'По доступным данным' : 'Начисление'}</dt><dd>{amountDue == null ? 'Нет данных о начислении' : amount(amountDue, '₽')}</dd></div>

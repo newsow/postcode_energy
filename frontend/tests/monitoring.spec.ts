@@ -50,9 +50,13 @@ test('Сравнение на телефоне находит отделение
   await chooseOffice(page, 'Второе отделение', 'msk', 'Мира, 202', 'Москва 1')
   expect(requests.some(r => r.includes('region_id=rt') && r.includes('offset=200'))).toBe(true)
   expect(requests.some(r => r.startsWith('/offices?') && !r.includes('region_id='))).toBe(false)
-  await expect(page.getByRole('figure')).toHaveCount(2)
-  await expect(page.getByRole('figure').last().getByText('Нет данных')).toHaveCount(5)
-  await expect(page.getByRole('figure').last().locator('.chart-amount')).toHaveText('0 кВт·ч')
+  const chart = page.getByRole('figure', { name: 'Сравнение отделений' })
+  await expect(chart.locator('figcaption')).toContainText('Казань 201')
+  await expect(chart.locator('figcaption')).toContainText('Москва 1')
+  await chart.getByRole('button', { name: /сентябр/ }).click()
+  await expect(chart.locator('.chart-readout')).toContainText('Москва 1 Нет данных')
+  await chart.getByRole('button', { name: /июль/ }).press('Enter')
+  await expect(chart.locator('.chart-readout')).toContainText('Москва 1 0 кВт·ч')
   await expect(page.locator('.comparison-data')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const first = page.getByRole('group', { name: 'Первое отделение' })
@@ -168,4 +172,21 @@ test('Руководитель региона видит собственную 
     await expect(field).toHaveValue('rt')
     await expect(field.locator('option[value="msk"]')).toHaveCount(0)
   }
+})
+
+test('Сравнение месяцев сохраняет единицы, хронологию, нули и пропуски', async ({ page }) => {
+  await app(page, 'regional_manager', (path, url) => {
+    if (path.endsWith('/analytics')) return { json: { period_start: url.searchParams.get('start'), actual_consumption: url.searchParams.get('start') === '2025-09-01' ? '15' : '0', unit: 'kWh' } }
+    if (path.endsWith('/consumption')) return { json: { charge_rub: null, unit: 'kWh' } }
+  })
+  await page.goto('/compare?resource=electricity&period=2025-09')
+  await page.getByRole('button', { name: 'По месяцам' }).click()
+  await chooseOffice(page, 'Отделение', 'rt', '420001', 'Казань 1')
+  const usage = page.getByRole('figure', { name: 'Фактический расход' })
+  await expect(usage.locator('figcaption')).toContainText('кВт·ч')
+  await expect(usage.locator('.column-number')).toHaveText(['0', '15'])
+  await expect(usage.locator('.column-pair small').first()).toContainText('июль')
+  const charge = page.getByRole('figure', { name: 'Начисление' })
+  await expect(charge.locator('.column-number')).toHaveText(['Нет данных', 'Нет данных'])
+  await expect(charge.locator('i')).toHaveCount(0)
 })

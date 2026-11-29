@@ -1,0 +1,27 @@
+{
+  "valid_from": "2025-01-01",
+  "valid_to": "2025-02-01",
+  "delivery_point_id": "building-inlet",
+  "weather_source": "Демонстрационная метеостанция",
+  "delivery_point_name": "Ввод в здание",
+  "document_ref": "Демонстрационное приложение № 1",
+  "tolerance_c": "3",
+  "points": [
+    {
+      "outdoor_temperature_c": "-20",
+      "expected_supply_temperature_c": "83"
+    },
+    {
+      "outdoor_temperature_c": "-10",
+      "expected_supply_temperature_c": "73"
+    },
+    {
+      "outdoor_temperature_c": "0",
+      "expected_supply_temperature_c": "63"
+    },
+    {
+      "outdoor_temperature_c": "5",
+      "expected_supply_temperature_c": "58"
+    }
+  ]
+}

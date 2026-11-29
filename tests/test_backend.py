@@ -759,6 +759,13 @@ def test_workspaces_access_and_assignments(live):
         "reason": "Проверить исходные данные", "instructions": "Сверить заводской номер и снять показание",
         "due_at": "2025-02-03T08:15:00",
     }
+    engineers = request(client, "GET", "offices/demo-145/available-engineers")
+    assert regional_engineer["id"] in {person["id"] for person in engineers}
+    request(client, "POST", "work-tasks", 404, json={**task, "assignee_id": account["id"]})
+    network_task = request(client, "POST", "work-tasks", 201, json=task)
+    assert network_task["id"] in {item["id"] for item in request(client, "GET", "work-tasks")}
+    request(client, "PATCH", f"work-tasks/{network_task['id']}", 403, json={"result": "Закрыть работу"})
+    login(client, "operator")
     request(client, "POST", "work-tasks", 403, json=task)
     login(client, "office_manager")
     request(client, "POST", "work-tasks", 404, json={**task, "office_id": "demo-fixed"})

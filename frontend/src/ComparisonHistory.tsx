@@ -1,7 +1,8 @@
+import { lastSixMonths, MonthlyLines } from './MonthlyLines'
 import { useCallback } from 'react'
-import { apiMessage, asMonth, localMonthBounds, monthLabel, officeUrl, previousMonth, useApiQuery } from './backend'
+import { apiMessage, asMonth, localMonthBounds, monthLabel, officeUrl, useApiQuery } from './backend'
 import type { AnalysisPeriod, AnalyticsResult, Api, OfficeRecord } from './backend'
-import { quantity, resources } from './format'
+import { resources } from './format'
 import type { Resource } from './format'
 import { PanelHeading } from './ui'
 
@@ -26,27 +27,19 @@ export function ComparisonHistory({ api, first, second, resource, month }: {
   api: Api; first: OfficeRecord; second: OfficeRecord; resource: Resource; month: string
 }) {
   const load = useCallback(async (signal: AbortSignal) => {
-    const months = [month]
-    while (months.length < 6) months.unshift(previousMonth(months[0]))
+    const months = lastSixMonths(month)
     const series = await Promise.allSettled([first, second].map(office => history(api, office.id, resource, months, signal)))
     return { months, series }
   }, [api, first, second, resource, month])
   const query = useApiQuery(load)
   if (!query?.data) return <p role="status">Загружаем историю расхода…</p>
   const { months, series } = query.data
-  const max = Math.max(0, ...series.flatMap(s => s.status === 'fulfilled' ? s.value.map(p => p.value ?? 0) : []))
   const unit = resources[resource].unit
-  return <section className="panel"><PanelHeading title="Фактический расход по месяцам" subtitle={`${monthLabel(months[0])} — ${monthLabel(month)}, ${unit}`} />
-    <div className="comparison-charts">{series.map((rows, index) => <figure key={index}>
-      <figcaption>{[first, second][index].name}</figcaption>
-      {rows.status === 'rejected' ? <p role="alert">{apiMessage(rows.reason)}</p> :
-        <dl className="monthly-chart">{rows.value.map(({ value, label }, i) => <div key={months[i]} className="chart-column">
-          <dt><abbr title={monthLabel(months[i])}>{monthLabel(months[i]).slice(0, 3)}</abbr></dt>
-          <dd>{value == null ? <span className="chart-missing">{label}</span> : <>
-            <span className="chart-amount">{quantity(value)}<span className="sr-only"> {unit}</span></span>
-            <i style={{ height: `${max > 0 ? 100 * value / max : 0}px` }} />
-          </>}</dd>
-        </div>)}</dl>}
-    </figure>)}</div>
+  return <section className="panel"><PanelHeading title="Фактический расход по месяцам" subtitle={monthLabel(months[0]) + ' — ' + monthLabel(month) + ', ' + unit} />
+    <MonthlyLines title="Сравнение отделений" months={months} unit={unit} series={series.map((rows, i) => ({
+      name: [first, second][i].name,
+      points: rows.status === 'fulfilled' ? rows.value : months.map(() => ({ value: null, label: 'Ошибка загрузки' })),
+    }))} />
+    {series.map((rows, i) => rows.status === 'rejected' && <p key={i} className="panel-foot" role="alert">{[first, second][i].name} — {apiMessage(rows.reason)}</p>)}
   </section>
 }
