@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter
 from sqlalchemy import select
 
@@ -8,7 +10,10 @@ from app.schemas import (
     Contract, ContractResult, Id, Named, NamedResult, OfficeResource, OfficeResourceResult, Resource,
     ResourceResult, Tariff, TariffResult,
 )
-from app.tables import contracts, office_resources, office_types, regions, resources, tariffs
+from app.tables import (
+    contracts, office_resources, office_types, regions, resources, tariffs,
+    temperature_schedules, temperature_statements,
+)
 
 router = APIRouter(tags=["reference data"])
 
@@ -110,9 +115,18 @@ def patch_contract(record_id: Id, body: ContractPatch, db: Db, user: Admin) -> C
     service_office(db, user, contract["office_resource_id"], lock=True, active=True)
     contract = get_contract(record_id, db, user)
     values = merged(Contract, contract, body.model_dump(exclude_unset=True)).model_dump()
-    rows = db.execute(select(tariffs).where(tariffs.c.contract_id == record_id)).mappings()
-    if any(not contained(row["valid_from"], row["valid_to"], values) for row in rows):
-        conflict("Contract period must contain its tariffs")
+    for table in (tariffs, temperature_schedules):
+        rows = db.execute(select(table).where(table.c.contract_id == record_id)).mappings()
+        if any(not contained(row["valid_from"], row["valid_to"], values) for row in rows):
+            conflict(f"Contract period must contain its {table.name.replace('_', ' ')}")
+    end = values["valid_to"]
+    if end is not None:
+        statement_rows = db.scalars(select(temperature_statements.c.rows).where(
+            temperature_statements.c.contract_id == record_id,
+            temperature_statements.c.month >= end.replace(day=1),
+        ))
+        if any(date.fromisoformat(row["date"]) >= end for rows in statement_rows for row in rows):
+            conflict("Contract period must contain its temperature statement dates")
     return change(db, contracts, record_id, {"valid_to": values["valid_to"]})
 
 

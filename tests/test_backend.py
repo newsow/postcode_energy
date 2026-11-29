@@ -83,7 +83,123 @@ def test_openapi_and_authentication():
         assert spec["paths"]["/api/v1/readings/{reading_id}"]["patch"]["security"]
         assert spec["paths"]["/api/v1/offices/{office_id}/consumption"]["get"]["security"]
         assert spec["paths"]["/api/v1/offices/{office_id}/analytics"]["get"]["security"]
+        assert spec["paths"]["/api/v1/offices/{office_id}/heat-supply"]["get"]["security"]
         request(client, "GET", "offices", status=401)
+
+
+def test_heat_supply_contract_and_monthly_statement(live):
+    client, _ = live
+    login(client, "admin")
+    schedules = "contracts/demo-metered/temperature-schedules"
+    statements = "contracts/demo-metered/temperature-statements"
+    report_path = "offices/demo-145/heat-supply"
+    january = {"month": "2025-01-01"}
+    schedule = {
+        "valid_from": "2025-01-01", "valid_to": "2025-02-01",
+        "delivery_point_id": "inlet", "delivery_point_name": "Ввод в здание",
+        "weather_source": "demo-weather", "tolerance_c": "3", "document_ref": "Приложение № 1",
+        "points": [
+            {"outdoor_temperature_c": "0", "expected_supply_temperature_c": "63"},
+            {"outdoor_temperature_c": "-10", "expected_supply_temperature_c": "73"},
+        ],
+    }
+    rows = [
+        {"date": f"2025-01-{day:02d}", "outdoor_temperature_c": outdoor,
+         "actual_supply_temperature_c": actual}
+        for day, outdoor, actual in [
+            (1, "-7", "64"), (2, "-7", "67"), (3, "0", "67"), (4, "-11", "65"),
+            (5, None, "65"), (6, "-7", None),
+        ]
+    ]
+    statement = dict(january, delivery_point_id="inlet", weather_source="demo-weather",
+                     supply_source="demo-meter", document_ref="Ведомость за январь", rows=rows)
+    request(client, "POST", statements, 422, json=dict(statement, rows=[rows[0], rows[0]]))
+    request(client, "POST", statements, 409, json=dict(statement, month="2024-12-01", rows=[
+        dict(rows[0], date="2024-12-31"),
+    ]))
+    request(client, "POST", statements, 201, json=dict(statement, delivery_point_id="other", rows=[
+        dict(rows[0], date="2025-01-07"),
+    ]))
+    record = request(client, "POST", statements, 201, json=statement)
+    assert request(client, "POST", statements, 201, json=dict(statement, rows=rows[::-1])) == record
+    request(client, "POST", statements, 409, json=dict(statement, rows=rows[:-1]))
+    initial = request(client, "GET", report_path, params=january)
+    assert initial["days"][0]["reason_code"] == "missing_schedule"
+    assert Decimal(initial["days"][0]["actual_supply_temperature_c"]) == 64
+    request(client, "POST", schedules, 422, json=dict(schedule, points=[schedule["points"][0]] * 2))
+    version = request(client, "POST", schedules, 201, json=schedule)
+    assert request(client, "POST", schedules, 201, json=dict(
+        schedule, points=schedule["points"][::-1], tolerance_c="3.0",
+    )) == version
+    request(client, "POST", schedules, 409, json=dict(schedule, tolerance_c="4"))
+    request(client, "POST", schedules, 409, json=dict(schedule, valid_from="2025-01-31"))
+    request(client, "PATCH", "contracts/demo-metered", 409, json={"valid_to": "2025-01-20"})
+
+    login(client, "office_manager")
+    report_data = request(client, "GET", report_path, params=january)
+    assert report_data["timezone"] == "Europe/Moscow"
+    assert report_data["checked_days"] == 3
+    assert report_data["below_tolerance_days"] == report_data["above_tolerance_days"] == 1
+    assert report_data["insufficient_data_days"] == 28
+    days = report_data["days"]
+    assert len(days) == 31
+    below = days[0]
+    assert below["status"] == "below_tolerance"
+    assert Decimal(below["expected_supply_temperature_c"]) == 70
+    assert Decimal(below["deviation_c"]) == -6
+    assert Decimal(below["outside_tolerance_by_c"]) == 3
+    assert below["delivery_point_id"] == below["measurement_point_id"] == "inlet"
+    assert below["schedule_id"] == version["id"]
+    assert below["statement_id"] == record["id"]
+    assert below["schedule_document_ref"] == "Приложение № 1"
+    assert below["statement_document_ref"] == "Ведомость за январь"
+    assert days[1]["status"] == "within_tolerance"
+    assert days[2]["status"] == "above_tolerance"
+    assert [day["reason_code"] for day in days[3:8]] == [
+        "outdoor_temperature_outside_schedule", "missing_outdoor_temperature", "missing_supply_temperature",
+        "delivery_point_mismatch", "missing_measurement",
+    ]
+    assert all(day["deviation_c"] is None for day in days[3:])
+    request(client, "POST", schedules, 403, json=schedule)
+    request(client, "POST", statements, 403, json=statement)
+    request(client, "GET", "offices/demo-fixed/heat-supply", 404, params=january)
+    request(client, "GET", report_path, 422, params={"month": "2025-01-02"})
+
+
+def test_heat_supply_uses_schedule_version_and_weather_source_for_each_day(live):
+    client, _ = live
+    login(client, "admin")
+    base = "contracts/demo-metered"
+    schedules = f"{base}/temperature-schedules"
+    common = {
+        "delivery_point_id": "inlet", "delivery_point_name": "Ввод в здание",
+        "tolerance_c": "0", "points": [
+            {"outdoor_temperature_c": "-10", "expected_supply_temperature_c": "73"},
+            {"outdoor_temperature_c": "0", "expected_supply_temperature_c": "63"},
+        ],
+    }
+    first = request(client, "POST", schedules, 201, json=dict(
+        common, valid_from="2025-01-01", valid_to="2025-01-16", weather_source="station-a",
+    ))
+    second = request(client, "POST", schedules, 201, json=dict(
+        common, valid_from="2025-01-16", valid_to="2025-02-01", weather_source="station-b",
+    ))
+    request(client, "POST", f"{base}/temperature-statements", 201, json={
+        "month": "2025-01-01", "delivery_point_id": "inlet", "supply_source": "demo-meter",
+        "weather_source": "station-a",
+        "rows": [
+            {"date": f"2025-01-{day}", "outdoor_temperature_c": "-7", "actual_supply_temperature_c": "70"}
+            for day in (15, 16)
+        ],
+    })
+    report_data = request(client, "GET", "offices/demo-145/heat-supply", params={"month": "2025-01-01"})
+    day_before, day_after = report_data["days"][14:16]
+    assert day_before["schedule_id"] == first["id"]
+    assert day_before["status"] == "within_tolerance"
+    assert day_after["schedule_id"] == second["id"]
+    assert day_after["status"] == "insufficient_data"
+    assert day_after["reason_code"] == "weather_source_mismatch"
+    assert day_after["expected_supply_temperature_c"] is None
 
 
 def test_demo_reports_and_export(live):
