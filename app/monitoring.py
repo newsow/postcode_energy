@@ -54,11 +54,13 @@ class Monitoring(BaseModel):
 
 @router.get("/analysis-periods")
 def periods(db: Snapshot, user: SnapshotUser, office_id: Id | None = None) -> list[AnalysisPeriod]:
-    if office_id:
+    if office_id or user["role"] not in {"network_manager", "admin"}:
         query = select(
             office_resources.c.resource_id.label("resource"), analytics_results.c.period_start.label("start"),
             analytics_results.c.period_end_exclusive.label("end"),
-        ).select_from(results).where(~offices.c.archived, offices.c.id == office_id)
+        ).select_from(results).where(~offices.c.archived)
+        if office_id:
+            query = query.where(offices.c.id == office_id)
         return db.execute(office_scope(query, user).distinct().order_by("start", "resource")).mappings().all()
 
     # Step between distinct bounds through the period index, without scanning
@@ -75,7 +77,7 @@ def periods(db: Snapshot, user: SnapshotUser, office_id: Id | None = None) -> li
         ~offices.c.archived, office_resources.c.resource_id == resources.c.id,
         analytics_results.c.period_start == pairs.c.start,
         analytics_results.c.period_end_exclusive == pairs.c.end,
-    ).correlate(resources, pairs), user).exists()
+    ).correlate(resources, pairs), user).offset(0).exists()
     query = select(resources.c.id.label("resource"), pairs.c.start, pairs.c.end).select_from(
         pairs.join(resources, true()),
     ).where(exists_in_scope).order_by(pairs.c.start, resources.c.id, pairs.c.end)

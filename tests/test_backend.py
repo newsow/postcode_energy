@@ -412,8 +412,14 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert card["potential_payment_savings_rub"] == "20400.00" and "charge_rub" not in card
     assert Decimal(report(client)["charge_rub"]) == 80400
 
-    login(client, "regional_manager")
     period = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    with engine.begin() as connection:
+        password_hash = connection.scalar(select(users.c.password_hash).where(users.c.id == "regional_manager"))
+        connection.execute(insert(users).values(id="network", login="network", role="network_manager",
+                                                 password_hash=password_hash))
+    login(client, "network")
+    assert request(client, "GET", "analysis-periods") == [period]
+    login(client, "regional_manager")
     assert request(client, "GET", "analysis-periods") == [period]
     assert request(client, "GET", "analysis-periods", params={"office_id": "demo-145"}) == [period]
     assert request(client, "GET", "analysis-periods", params={"office_id": "demo-fixed"}) == []
