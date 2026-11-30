@@ -18,6 +18,18 @@ def fingerprint(value):
     return sha256(encoded.encode()).hexdigest()
 
 
+def interval_input(office, interval):
+    row = interval.model_dump(mode="json", exclude={
+        "charge_rub", "contained_in_request", "status_reasons", "include_in_total",
+    })
+    row.update(
+        schema_version="1", office_id=office["id"], resource=office["resource"], unit=office["unit"],
+        timezone=office["timezone"], data_status="complete", provenance="measured",
+        weather_series_id=office["weather_series_id"], office_features=office_features(office),
+    )
+    return row
+
+
 def input_rows(db, *, office_id=None, service_id=None):
     query = select(
         offices, office_resources.c.id.label("service_id"), resources.c.id.label("resource"), resources.c.unit,
@@ -31,14 +43,6 @@ def input_rows(db, *, office_id=None, service_id=None):
         for interval in intervals:
             if interval.consumption is None:
                 continue
-            row = interval.model_dump(mode="json", exclude={
-                "charge_rub", "contained_in_request", "status_reasons", "include_in_total",
-            })
-            row.update(
-                schema_version="1", office_id=office["id"], resource=office["resource"], unit=office["unit"],
-                timezone=office["timezone"], data_status="complete", provenance="measured",
-                weather_series_id=office["weather_series_id"],
-                office_features=office_features(office),
-            )
+            row = interval_input(office, interval)
             row["input_version"] = fingerprint(row)
             yield row

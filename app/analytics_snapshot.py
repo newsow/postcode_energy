@@ -7,6 +7,9 @@ from app.analytics_input import fingerprint, office_features
 from app.records import readings_query
 from app.tables import meter_resets, meters, readings
 
+SNAPSHOT_METER_FIELDS = ("id", "active_from", "active_to", "replaces_meter_id", "measurement_scope",
+                         "heat_load_type", "include_in_total")
+
 
 def period_bounds(start, end, timezone):
     zone = ZoneInfo(timezone)
@@ -15,10 +18,7 @@ def period_bounds(start, end, timezone):
 
 def period_snapshot(db, service_id, office, start, end):
     left, right = period_bounds(start, end, office["timezone"])
-    active_meters = db.execute(select(
-        meters.c.id, meters.c.active_from, meters.c.active_to, meters.c.replaces_meter_id,
-        meters.c.measurement_scope, meters.c.heat_load_type, meters.c.include_in_total,
-    ).where(
+    active_meters = db.execute(select(*(meters.c[name] for name in SNAPSHOT_METER_FIELDS)).where(
         meters.c.office_resource_id == service_id, meters.c.active_from < right,
         or_(meters.c.active_to.is_(None), meters.c.active_to > left),
     ).order_by(meters.c.id)).mappings().all()
@@ -33,12 +33,18 @@ def period_snapshot(db, service_id, office, start, end):
         meter_resets.c.meter_id.in_(meter_ids), meter_resets.c.reset_at >= left, meter_resets.c.reset_at <= right,
     ).order_by(meter_resets.c.id)).scalars().all()
     _, intervals = measured_intervals(db, service_id)
+    snapshot = snapshot_version(service_id, office, start, end, left, right, active_meters,
+                                revision_ids, resets, intervals)
+    return snapshot, any(row["measurement_scope"] != "office" for row in active_meters)
+
+
+def snapshot_version(service_id, office, start, end, left, right, active_meters, revision_ids, resets, intervals):
     overlapping = [
         interval.model_dump(mode="json") for interval in intervals
         if interval.period_start < right and interval.period_end_exclusive > left
     ]
 
-    snapshot = fingerprint({
+    return fingerprint({
         "schema": "backend_snapshot_v1",
         "service_id": service_id,
         "start": start,
@@ -51,5 +57,3 @@ def period_snapshot(db, service_id, office, start, end):
         "resets": resets,
         "intervals": overlapping,
     })
-    has_non_office_meter = any(row["measurement_scope"] != "office" for row in active_meters)
-    return snapshot, has_non_office_meter

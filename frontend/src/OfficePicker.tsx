@@ -4,7 +4,7 @@ import { matchesWords } from './list-search'
 import { apiMessage, useApiQuery } from './backend'
 import type { Api, NamedRecord, OfficeRecord } from './backend'
 
-export function matchesOffice(office: OfficeRecord, needle: string) {
+export function matchesOffice(office: Pick<OfficeRecord, 'postal_code' | 'name' | 'address'>, needle: string) {
   return matchesWords(needle, office.postal_code, office.name, office.address)
 }
 

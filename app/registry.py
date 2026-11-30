@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -11,7 +12,7 @@ from app.records import (
     meter_office, office_row, reading_response, readings_query, service_office, write_revision,
 )
 from app.schemas import (
-    AwareDatetime, Id, Input, Meter, MeterResult, Office, OfficeResult, Reading, ReadingPatch,
+    AwareDatetime, Id, Input, Meter, MeterResult, Name, Office, OfficeResult, Reading, ReadingPatch,
     ReadingResult, ReadingValues, Reason, Reset, ResetResult,
 )
 from app.tables import meter_resets, meters, office_resources, offices, readings, revisions
@@ -31,6 +32,26 @@ def patch_schema(name, model, *excluded):
 
 OfficePatch = patch_schema("OfficePatch", Office)
 MeterPatch = patch_schema("MeterPatch", Meter, "office_resource_id", "replaces_meter_id")
+
+
+class OfficeDirectoryEntry(Input):
+    id: Id
+    region_id: Id
+    office_type_id: Id
+    name: Name
+    address: str
+    postal_code: str | None
+    latitude: Decimal | None
+    longitude: Decimal | None
+
+
+@router.get("/office-directory")
+def office_directory(db: Db, user: User, region_id: Id | None = None) -> list[OfficeDirectoryEntry]:
+    fields = [offices.c[name] for name in OfficeDirectoryEntry.model_fields]
+    query = office_scope(select(*fields).where(~offices.c.archived), user)
+    if region_id is not None:
+        query = query.where(offices.c.region_id == region_id)
+    return db.execute(query.order_by(offices.c.id)).mappings().all()
 
 
 @router.get("/offices")

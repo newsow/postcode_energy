@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from getpass import getpass
 from pathlib import Path
 from secrets import token_urlsafe
@@ -14,10 +14,12 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
+from app.accounting import following_month
 from app.analytics import AnalyticsImport, import_result
 from app.analytics_input import input_rows
 from app.auth import hasher
 from app.db import snapshot, transaction
+from app.monitoring import warm_monitoring
 from app.schemas import Contract, Meter, Office, OfficeResource, Reading, Role, Tariff
 from app.tables import (
     contracts, meters, office_resources, office_types, offices, readings, regions,
@@ -102,6 +104,10 @@ def main():
     export.add_argument("--office-id")
     import_ds = commands.add_parser("import-ds")
     import_ds.add_argument("path", help="Path to a result JSON file, or - for stdin")
+    warm = commands.add_parser("warm-monitoring", help="Calculate and store monthly monitoring totals")
+    warm.add_argument("--resource", required=True, choices=("heat", "electricity", "water"))
+    warm.add_argument("--month", required=True, action="append", help="Month in YYYY-MM format")
+    warm.add_argument("--batch-size", type=int, default=1200)
     args = parser.parse_args()
     try:
         if args.command == "create-user":
@@ -123,6 +129,11 @@ def main():
         elif args.command == "export-ds":
             with read_connection() as db:
                 export_intervals(db, sys.stdout, args.office_id)
+        elif args.command == "warm-monitoring":
+            if args.batch_size < 1:
+                parser.error("--batch-size must be positive")
+            starts = sorted({date.fromisoformat(month + "-01") for month in args.month})
+            warm_monitoring(args.resource, [(start, following_month(start)) for start in starts], args.batch_size)
         else:
             payload = sys.stdin.read() if args.path == "-" else Path(args.path).read_text(encoding="utf-8")
             result = AnalyticsImport.model_validate_json(payload)

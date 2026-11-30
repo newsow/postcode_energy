@@ -1,4 +1,5 @@
 from calendar import monthrange
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -7,11 +8,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import Field, field_validator, model_validator
 from sqlalchemy import select
 
-from app.auth import Admin, Db, Snapshot, SnapshotUser
+from app.auth import Db, Snapshot, SnapshotUser, User, office_scope
 from app.records import add, conflict, office_row, service_office
 from app.reference import contained, get_contract
 from app.schemas import BillingPeriod, Id, Input, Name, Reason
-from app.tables import contracts, office_resources, temperature_schedules, temperature_statements
+from app.tables import contracts, office_resources, offices, regions, temperature_schedules, temperature_statements
 
 router = APIRouter(tags=["heat supply"])
 
@@ -108,18 +109,44 @@ class HeatSupplyDay(Input):
     outside_tolerance_by_c: Decimal | None = None
 
 
-class HeatSupplyReport(Input):
-    office_id: Id
-    month: date
-    timezone: str
+class HeatSupplyCounts(Input):
     checked_days: int
     below_tolerance_days: int
     above_tolerance_days: int
     insufficient_data_days: int
+
+
+class HeatSupplyReport(HeatSupplyCounts):
+    office_id: Id
+    month: date
+    timezone: str
     days: list[HeatSupplyDay]
 
 
+class HeatSupplyOffice(HeatSupplyCounts):
+    id: Id
+    name: Name
+    address: str
+    postal_code: str | None
+
+
+class HeatSupplyRegion(Input):
+    id: Id
+    name: Name
+    offices: int = 0
+    flagged: int = 0
+    incomplete: int = 0
+    checked: int = 0
+
+
+class HeatSupplyOverview(Input):
+    regions: list[HeatSupplyRegion]
+    offices: list[HeatSupplyOffice]
+
+
 def heat_contract_for_import(db, user, contract_id):
+    if user["role"] not in {"admin", "operator"}:
+        raise HTTPException(403, "Temperature document upload requires administrator or operator access")
     contract = get_contract(contract_id, db, user)
     service_office(db, user, contract["office_resource_id"], active=True, lock=True)
     contract = get_contract(contract_id, db, user)
@@ -146,7 +173,7 @@ def save_import(db, table, query, body, contract_id, author_id, rows_field):
 
 
 @router.post("/contracts/{contract_id}/temperature-schedules", status_code=201)
-def import_schedule(contract_id: Id, body: ScheduleImport, db: Db, user: Admin) -> ScheduleResult:
+def import_schedule(contract_id: Id, body: ScheduleImport, db: Db, user: User) -> ScheduleResult:
     contract = heat_contract_for_import(db, user, contract_id)
     if not contained(body.valid_from, body.valid_to, contract):
         conflict("Temperature schedule must be within the contract period")
@@ -158,7 +185,7 @@ def import_schedule(contract_id: Id, body: ScheduleImport, db: Db, user: Admin) 
 
 
 @router.post("/contracts/{contract_id}/temperature-statements", status_code=201)
-def import_statement(contract_id: Id, body: StatementImport, db: Db, user: Admin) -> StatementResult:
+def import_statement(contract_id: Id, body: StatementImport, db: Db, user: User) -> StatementResult:
     contract = heat_contract_for_import(db, user, contract_id)
     if not covers(contract, body.rows[0].date) or not covers(contract, body.rows[-1].date):
         conflict("Statement dates must be within the contract period")
@@ -245,22 +272,36 @@ def report_day(day, contract, schedule, measurements):
     return result
 
 
-@router.get("/offices/{office_id}/heat-supply")
-def heat_supply_report(office_id: Id, month: date, db: Snapshot, user: SnapshotUser) -> HeatSupplyReport:
+def last_day(month):
     if month.day != 1:
         raise HTTPException(422, "month must be the first day of a calendar month")
-    office = office_row(db, user, office_id)
-    last = month.replace(day=monthrange(month.year, month.month)[1])
-    active_contracts = db.execute(select(contracts).join(office_resources).where(
-        office_resources.c.office_id == office_id, office_resources.c.resource_id == "heat",
+    return month.replace(day=monthrange(month.year, month.month)[1])
+
+
+def load_heat_documents(db, office_ids, month, last, *, require_schedule=False):
+    possible_schedules = select(temperature_schedules).where(
+        temperature_schedules.c.valid_from <= last,
+        temperature_schedules.c.valid_to.is_(None) | (temperature_schedules.c.valid_to > month),
+    )
+    contract_query = select(contracts, office_resources.c.office_id).join(office_resources).where(
+        office_resources.c.office_id.in_(office_ids), office_resources.c.resource_id == "heat",
         contracts.c.valid_from <= last, (contracts.c.valid_to.is_(None) | (contracts.c.valid_to > month)),
-    )).mappings().all()
-    contract_ids = [contract["id"] for contract in active_contracts]
-    schedules = [ScheduleResult.model_validate(row) for row in db.execute(select(temperature_schedules).where(
-        temperature_schedules.c.contract_id.in_(contract_ids), temperature_schedules.c.valid_from <= last,
-        (temperature_schedules.c.valid_to.is_(None) | (temperature_schedules.c.valid_to > month)),
-    )).mappings()]
+    )
+    if require_schedule:
+        contract_query = contract_query.where(possible_schedules.where(
+            temperature_schedules.c.contract_id == contracts.c.id,
+        ).exists())
+    by_office = defaultdict(list)
+    contract_ids = []
+    for row in db.execute(contract_query).mappings():
+        by_office[row["office_id"]].append(row)
+        contract_ids.append(row["id"])
+    schedules = defaultdict(list)
     measurements = {}
+    if not contract_ids:
+        return by_office, schedules, measurements
+    for row in db.execute(possible_schedules.where(temperature_schedules.c.contract_id.in_(contract_ids))).mappings():
+        schedules[row["contract_id"]].append(ScheduleResult.model_validate(row))
     for row in db.execute(select(temperature_statements).where(
         temperature_statements.c.contract_id.in_(contract_ids), temperature_statements.c.month == month,
     )).mappings():
@@ -269,19 +310,71 @@ def heat_supply_report(office_id: Id, month: date, db: Snapshot, user: SnapshotU
             measurements.setdefault((statement.contract_id, row.date), {})[statement.delivery_point_id] = (
                 statement, row,
             )
+    return by_office, schedules, measurements
 
+
+def report_days(month, last, active_contracts, schedules, measurements):
     days = []
     for number in range(1, last.day + 1):
         day = month.replace(day=number)
         contract = next((row for row in active_contracts if covers(row, day)), None)
         contract_id = contract["id"] if contract else None
-        schedule = next((row for row in schedules if row.contract_id == contract_id and
-                         row.valid_from <= day and (row.valid_to is None or day < row.valid_to)), None)
+        schedule = next((row for row in schedules.get(contract_id, ()) if row.valid_from <= day
+                         and (row.valid_to is None or day < row.valid_to)), None)
         days.append(report_day(day, contract, schedule, measurements.get((contract_id, day), {})))
-    insufficient = sum(day.status == "insufficient_data" for day in days)
-    return HeatSupplyReport(
-        office_id=office_id, month=month, timezone=office["timezone"], days=days,
-        checked_days=len(days) - insufficient, insufficient_data_days=insufficient,
+    return days
+
+
+def heat_counts(days, month_days):
+    checked = sum(day.status != "insufficient_data" for day in days)
+    return dict(
+        checked_days=checked, insufficient_data_days=month_days - checked,
         below_tolerance_days=sum(day.status == "below_tolerance" for day in days),
         above_tolerance_days=sum(day.status == "above_tolerance" for day in days),
     )
+
+
+@router.get("/offices/{office_id}/heat-supply")
+def heat_supply_report(office_id: Id, month: date, db: Snapshot, user: SnapshotUser) -> HeatSupplyReport:
+    last = last_day(month)
+    office = office_row(db, user, office_id)
+    by_office, schedules, measurements = load_heat_documents(db, [office_id], month, last)
+    days = report_days(month, last, by_office[office_id], schedules, measurements)
+    return HeatSupplyReport(office_id=office_id, month=month, timezone=office["timezone"], days=days,
+                            **heat_counts(days, last.day))
+
+
+@router.get("/heat-supply-overview")
+def heat_supply_overview(month: date, db: Snapshot, user: SnapshotUser,
+                         region_id: Id | None = None) -> HeatSupplyOverview:
+    if user["role"] not in {"network_manager", "regional_manager"}:
+        raise HTTPException(403, "Heat supply overview requires manager access")
+    last = last_day(month)
+    if user["role"] == "regional_manager":
+        region_id = user["region_id"]
+    scope = office_scope(select(offices.c.id, offices.c.name, offices.c.address, offices.c.postal_code,
+                                offices.c.region_id, regions.c.name.label("region_name")).join(
+        office_resources, office_resources.c.office_id == offices.c.id,
+    ).join(regions, regions.c.id == offices.c.region_id).where(
+        ~offices.c.archived, office_resources.c.resource_id == "heat",
+    ), user)
+    if region_id is not None:
+        scope = scope.where(offices.c.region_id == region_id)
+    scoped = scope.cte("heated_offices")
+    by_office, schedules, measurements = load_heat_documents(db, select(scoped.c.id), month, last, require_schedule=True)
+    groups, items = {}, []
+    for office in db.execute(select(scoped)).mappings():
+        contracts_for_office = by_office.get(office["id"])
+        days = report_days(month, last, contracts_for_office, schedules, measurements) if contracts_for_office else []
+        counts = heat_counts(days, last.day)
+        group = groups.get(office["region_id"])
+        if group is None:
+            group = groups[office["region_id"]] = HeatSupplyRegion(id=office["region_id"], name=office["region_name"])
+        group.offices += 1
+        group.flagged += int(bool(counts["below_tolerance_days"] or counts["above_tolerance_days"]))
+        group.incomplete += int(bool(counts["insufficient_data_days"]))
+        group.checked += int(bool(counts["checked_days"]))
+        if region_id is not None:
+            items.append(HeatSupplyOffice(**{field: office[field] for field in ("id", "name", "address", "postal_code")},
+                                          **counts))
+    return HeatSupplyOverview(regions=list(groups.values()), offices=items)

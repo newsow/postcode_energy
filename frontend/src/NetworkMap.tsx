@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import boundaries from './data/region-boundaries.json'
 import { officeUrl } from './backend'
-import type { NamedRecord, OfficeRecord } from './backend'
+import type { NamedRecord, OfficeDirectoryEntry } from './backend'
 import { clipTilesToCountry, countryBounds, enableWheelZoom, fitPadding, limitCountryPan } from './map-navigation'
 import { needsReview, type OfficeStatus, type RegionStats } from './monitoring-data'
 import { AppLink, Dialog, PanelHeading } from './ui'
@@ -16,7 +16,7 @@ function shapeFor(region: NamedRecord) {
   return shapes.find(s => s.id === region.id.toUpperCase() || normalize(s.name) === normalize(region.name))
 }
 const textNode = (text: string) => Object.assign(document.createElement('span'), { textContent: text })
-type MapPoint = { x: number; y: number; office: OfficeRecord; location: L.LatLngTuple }
+type MapPoint = { x: number; y: number; office: OfficeDirectoryEntry; location: L.LatLngTuple }
 
 function clusterPoints(points: MapPoint[], radius: number) {
   // Index anchors by cell, also checking neighbours at the cell edges.
@@ -48,14 +48,14 @@ function clusterPoints(points: MapPoint[], radius: number) {
 }
 
 export default function NetworkMap({ regions, offices, stats, statuses, region, filters }: {
-  regions: NamedRecord[]; offices: OfficeRecord[]; stats: Map<string, RegionStats>; statuses: Map<string, OfficeStatus>
+  regions: NamedRecord[]; offices: OfficeDirectoryEntry[]; stats: Map<string, RegionStats>; statuses: Map<string, OfficeStatus>
   region?: NamedRecord; filters: Record<string, string>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<L.Map>()
   const [level, setLevel] = useState(0)
   const [minLevel, setMinLevel] = useState(1)
-  const [group, setGroup] = useState<OfficeRecord[] | null>(null)
+  const [group, setGroup] = useState<OfficeDirectoryEntry[] | null>(null)
   const [tilesFailed, setTilesFailed] = useState(false)
   const navigate = useNavigate()
   const search = new URLSearchParams(filters).toString()
