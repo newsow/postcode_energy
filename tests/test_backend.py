@@ -413,6 +413,11 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert Decimal(report(client)["charge_rub"]) == 80400
 
     login(client, "regional_manager")
+    period = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    assert request(client, "GET", "analysis-periods") == [period]
+    assert request(client, "GET", "analysis-periods", params={"office_id": "demo-145"}) == [period]
+    assert request(client, "GET", "analysis-periods", params={"office_id": "demo-fixed"}) == []
+
     def totals():
         return request(client, "GET", "monitoring", params=params)["regions"][0]
 

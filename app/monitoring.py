@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import String, and_, any_, bindparam, func, literal, select
+from sqlalchemy import String, and_, any_, bindparam, func, literal, select, true, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 
 from app.accounting import reduction_amount
@@ -54,13 +54,32 @@ class Monitoring(BaseModel):
 
 @router.get("/analysis-periods")
 def periods(db: Snapshot, user: SnapshotUser, office_id: Id | None = None) -> list[AnalysisPeriod]:
-    query = select(
-        office_resources.c.resource_id.label("resource"), analytics_results.c.period_start.label("start"),
-        analytics_results.c.period_end_exclusive.label("end"),
-    ).select_from(results).where(~offices.c.archived)
     if office_id:
-        query = query.where(offices.c.id == office_id)
-    return db.execute(office_scope(query, user).distinct().order_by("start", "resource")).mappings().all()
+        query = select(
+            office_resources.c.resource_id.label("resource"), analytics_results.c.period_start.label("start"),
+            analytics_results.c.period_end_exclusive.label("end"),
+        ).select_from(results).where(~offices.c.archived, offices.c.id == office_id)
+        return db.execute(office_scope(query, user).distinct().order_by("start", "resource")).mappings().all()
+
+    # Step between distinct bounds through the period index, without scanning
+    # every calculation in the network. Check whether each pair exists in scope.
+    first = select(analytics_results.c.period_start.label("start"),
+                   analytics_results.c.period_end_exclusive.label("end"))
+    pair_order = (analytics_results.c.period_start, analytics_results.c.period_end_exclusive)
+    pairs = first.order_by(*pair_order).limit(1).cte("period_bounds", recursive=True)
+    following = first.where(tuple_(*pair_order) > tuple_(pairs.c.start, pairs.c.end)).order_by(
+        *pair_order,
+    ).limit(1).correlate(pairs).lateral()
+    pairs = pairs.union_all(select(following.c.start, following.c.end).select_from(pairs.join(following, true())))
+    exists_in_scope = office_scope(select(literal(1)).select_from(results).where(
+        ~offices.c.archived, office_resources.c.resource_id == resources.c.id,
+        analytics_results.c.period_start == pairs.c.start,
+        analytics_results.c.period_end_exclusive == pairs.c.end,
+    ).correlate(resources, pairs), user).exists()
+    query = select(resources.c.id.label("resource"), pairs.c.start, pairs.c.end).select_from(
+        pairs.join(resources, true()),
+    ).where(exists_in_scope).order_by(pairs.c.start, resources.c.id, pairs.c.end)
+    return db.execute(query).mappings().all()
 
 
 def scoped_registry(resource, user, region_id):
