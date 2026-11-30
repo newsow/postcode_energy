@@ -16,7 +16,10 @@ from app.auth import Snapshot, SnapshotUser, office_scope
 from app.db import snapshot, transaction
 from app.monitoring_inputs import monitoring_inputs
 from app.schemas import Id
-from app.tables import analytics_results, monitoring_cache, monitoring_revisions, office_resources, offices, resources
+from app.tables import (
+    analytics_results, monitoring_cache, monitoring_revisions, network_monitoring_cache, office_resources, offices,
+    resources,
+)
 
 router = APIRouter(tags=["monitoring"])
 connections = offices.join(office_resources)
@@ -134,6 +137,18 @@ def save_monitoring_cache(rows):
             ))
 
 
+def save_network_cache(resource, start, end, revision, result):
+    cache = network_monitoring_cache
+    statement = insert(cache).values(resource=resource, period_start=start, period_end=end, revision=revision,
+                                     payload=result.model_dump(mode="json"))
+    with contextmanager(transaction)() as db:
+        db.execute(statement.on_conflict_do_update(
+            index_elements=list(cache.primary_key),
+            set_={"revision": revision, "payload": statement.excluded.payload},
+            where=cache.c.revision <= revision,
+        ))
+
+
 def monitoring_rows(db, registry, resource, start, end, *, network=False):
     scope = registry.cte("scoped_offices")
     cache = monitoring_cache.c
@@ -190,8 +205,19 @@ def monitoring(resource: Id, start: date, end: date, db: Snapshot, user: Snapsho
         raise HTTPException(403, "Monitoring requires manager access")
     if not valid_period(start, end):
         raise HTTPException(422, "Invalid period")
+    network = user["role"] == "network_manager" and region_id is None
+    revision = None
+    if network:
+        # This sum advances with each office revision. Both reads use the same
+        # transaction snapshot as the office rows if the network entry is absent.
+        revision = db.scalar(select(func.coalesce(func.sum(monitoring_revisions.c.revision), 0)))
+        cache = network_monitoring_cache.c
+        payload = db.scalar(select(cache.payload).where(cache.resource == resource, cache.period_start == start,
+                                                        cache.period_end == end, cache.revision == revision))
+        if payload is not None:
+            return Monitoring.model_validate(payload)
     rows, fresh = monitoring_rows(db, scoped_registry(resource, user, region_id), resource, start, end,
-                                  network=user["role"] == "network_manager" and region_id is None)
+                                  network=network)
     if fresh and background_tasks is not None:
         background_tasks.add_task(save_monitoring_cache, fresh)
     grouped = {}
@@ -216,4 +242,7 @@ def monitoring(resource: Id, start: date, end: date, db: Snapshot, user: Snapsho
         if row["charge"] is not None:
             group.charge = (group.charge or Decimal(0)) + row["charge"]
         group.billed += int(row["billed"])
-    return Monitoring(regions=list(grouped.values()), offices=statuses)
+    result = Monitoring(regions=list(grouped.values()), offices=statuses)
+    if network and background_tasks is not None:
+        background_tasks.add_task(save_network_cache, resource, start, end, revision, result)
+    return result
