@@ -419,6 +419,9 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
                                                  password_hash=password_hash))
     login(client, "network")
     assert request(client, "GET", "analysis-periods") == [period]
+    initial_network = request(client, "GET", "monitoring", params=params)
+    assert initial_network["regions"][0]["potential"] == "20400.00"
+    assert request(client, "GET", "monitoring", params=params) == initial_network
     login(client, "regional_manager")
     assert request(client, "GET", "analysis-periods") == [period]
     assert request(client, "GET", "analysis-periods", params={"office_id": "demo-145"}) == [period]
@@ -451,6 +454,9 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     updated = request(client, "GET", "monitoring", params=params)
     assert updated["offices"] == []
     assert updated["regions"][0]["potential"] is None
+    login(client, "network")
+    network_updated = request(client, "GET", "monitoring", params=params)
+    assert network_updated == updated
 
 
 def test_processed_period_with_insufficient_data(live):

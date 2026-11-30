@@ -60,6 +60,11 @@ monitoring_cache = Table(
     Column("peer_status", String(80)), Column("charge", Numeric), Column("billed", Boolean, nullable=False),
     Column("potential", Numeric), Column("positive_deviation", Numeric),
 )
+network_monitoring_cache = Table(
+    "network_monitoring_cache", metadata, Column("resource", String(64), primary_key=True),
+    Column("period_start", Date, primary_key=True), Column("period_end", Date, primary_key=True),
+    Column("revision", Numeric, nullable=False), Column("payload", JSONB, nullable=False),
+)
 users = Table(
     "users", metadata, identifier(), Column("login", String(80), nullable=False, unique=True),
     Column("password_hash", Text, nullable=False), Column("role", String(24), nullable=False),
