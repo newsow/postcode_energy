@@ -42,11 +42,15 @@ def measured_intervals(db, service_id):
         if row["quality"] == "observed":
             observations[row["meter_id"]].append(row)
 
+    return meter_rows, intervals_from_readings(meter_rows, observations, resets)
+
+
+def intervals_from_readings(meter_rows, observations, resets):
     intervals = []
     for meter in meter_rows:
         meter_id = meter["id"]
-        reset_times = resets[meter_id]
-        for first, last in pairwise(observations[meter_id]):
+        reset_times = resets.get(meter_id, ())
+        for first, last in pairwise(observations.get(meter_id, ())):
             start, end = utc(first["observed_at"]), utc(last["observed_at"])
             reset_index = bisect_right(reset_times, start)
             reasons = []
@@ -63,7 +67,7 @@ def measured_intervals(db, service_id):
                 include_in_total=meter["include_in_total"], contained_in_request=False,
                 charge_rub=None, status_reasons=reasons,
             ))
-    return meter_rows, intervals
+    return intervals
 
 
 def span(start, end, window_start, window_end):
@@ -176,6 +180,10 @@ def status(complete, known):
     return "partial" if known is not None else "unavailable"
 
 
+def reduction_amount(reduction, rate):
+    return None if rate is None else (reduction * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def payment_reduction(db, service_id, start, end, reduction):
     contract = db.execute(select(contracts.c.id, contracts.c.payment_type).where(
         contracts.c.office_resource_id == service_id, contracts.c.valid_from <= start,
@@ -189,7 +197,19 @@ def payment_reduction(db, service_id, start, end, reduction):
         tariffs.c.contract_id == contract.id, tariffs.c.valid_from <= start,
         tariffs.c.valid_to.is_(None) | (tariffs.c.valid_to >= end),
     ))
-    return None if rate is None else (reduction * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return reduction_amount(reduction, rate)
+
+
+def billing_periods(rows, zone):
+    return [(row, local_midnight(row["valid_from"], zone),
+             local_midnight(row["valid_to"], zone) if row["valid_to"] else None) for row in rows]
+
+
+def tariff_periods(rows, zone):
+    rates = defaultdict(list)
+    for row, left, right in billing_periods(rows, zone):
+        rates[row["contract_id"]].append((row, left, right))
+    return rates
 
 
 @router.get("/offices/{office_id}/consumption")
@@ -216,20 +236,14 @@ def report(office_id: Id, resource: Id, start: date, end: date, db: Snapshot,
     if service_id is None:
         return Consumption(**result)
 
-    def periods(rows):
-        return [(row, local_midnight(row["valid_from"], zone),
-                 local_midnight(row["valid_to"], zone) if row["valid_to"] else None) for row in rows]
-
     meter_rows, all_intervals = measured_intervals(db, service_id)
-    contract_periods = periods(db.execute(select(contracts).where(
+    contract_periods = billing_periods(db.execute(select(contracts).where(
         contracts.c.office_resource_id == service_id,
-    )).mappings())
+    )).mappings(), zone)
     tariff_rows = db.execute(select(tariffs).join(contracts).where(
         contracts.c.office_resource_id == service_id,
     )).mappings()
-    rates = defaultdict(list)
-    for row, left, right in periods(tariff_rows):
-        rates[row["contract_id"]].append((row, left, right))
+    rates = tariff_periods(tariff_rows, zone)
 
     intervals = []
     reasons = set()

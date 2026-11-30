@@ -1,0 +1,5 @@
+﻿valid_from;valid_to;delivery_point_id;delivery_point_name;weather_source;document_ref;tolerance_c;outdoor_temperature_c;expected_supply_temperature_c
+2025-01-01;2025-02-01;building-inlet;Ввод в здание;Демонстрационная метеостанция;Демонстрационное приложение № 1;3;-20;83
+;;;;;;;-10;73
+;;;;;;;0;63
+;;;;;;;5;58

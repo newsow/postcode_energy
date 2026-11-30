@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { apiMessage, decimalText, listAll, localMonthBounds, monthLabel, officeUrl, useApiQuery, workKinds } from './backend'
-import type { Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord, Session } from './backend'
+import type { Api, FieldDefinition, FieldValues, NamedRecord, OfficeDirectoryEntry, OfficeRecord, Session } from './backend'
 import { AnalysisFilters, AnalyticsPanel, loadPeriod, MonthFields, PeriodComparison, useAnalysisFilters } from './office-analysis'
 import { ComparisonHistory } from './ComparisonHistory'
 import { HeatSupply } from './HeatSupply'
@@ -13,7 +13,7 @@ import { AppLink, Breadcrumbs, Dialog, Empty, PageTitle, PanelHeading } from './
 
 export function useDirectory(api: Api, region?: string) {
   const load = useCallback((signal: AbortSignal) => Promise.all([
-    listAll<OfficeRecord>(api, region ? `/offices?${new URLSearchParams({ region_id: region })}` : '/offices', signal),
+    api<OfficeDirectoryEntry[]>(region ? `/office-directory?${new URLSearchParams({ region_id: region })}` : '/office-directory', { signal }),
     listAll<NamedRecord>(api, '/regions', signal),
   ]), [api, region])
   return useApiQuery(load)

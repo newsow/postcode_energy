@@ -54,7 +54,7 @@ export const degrees = (value: string | number | null) => value == null ? '—' 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 export const dayLabel = (date: string) => dateFormat.format(new Date(date + 'T12:00:00Z'))
 
-export function downloadReport(report: SupplyReport, officeName: string) {
+export function downloadReport(report: SupplyReport, officeName: string, onlyOutside = false) {
   const columns: [keyof SupplyDay, string][] = [
     ['date', 'Дата'], ['status', 'Результат сверки'], ['reason_code', 'Причина'],
     ['outdoor_temperature_c', 'На улице, °C'], ['expected_supply_temperature_c', 'По договору, °C'],
@@ -66,9 +66,10 @@ export function downloadReport(report: SupplyReport, officeName: string) {
     ['weather_source', 'Источник погоды в ведомости'], ['supply_source', 'Источник подачи'],
     ['schedule_document_ref', 'Реквизиты графика'], ['statement_document_ref', 'Реквизиты ведомости'],
   ]
+  const days = onlyOutside ? report.days.filter(outside) : report.days
   const rows = [
     ['Отделение', 'ID отделения', 'Месяц', 'Часовой пояс', ...columns.map(([, title]) => title)],
-    ...report.days.map(day => [officeName, report.office_id, report.month.slice(0, 7), report.timezone,
+    ...days.map(day => [officeName, report.office_id, report.month.slice(0, 7), report.timezone,
       ...columns.map(([key]) => key === 'status' ? statusLabels[day.status] : key === 'reason_code' ? dayReason(day) : day[key] ?? '')]),
   ]
   const escapeCell = (cell: string) => {
@@ -79,7 +80,7 @@ export function downloadReport(report: SupplyReport, officeName: string) {
   const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'Поставка-тепла_' + report.office_id + '_' + report.month.slice(0, 7) + '.csv'
+  link.download = (onlyOutside ? 'Отклонения-поставки-тепла_' : 'Поставка-тепла_') + report.office_id + '_' + report.month.slice(0, 7) + '.csv'
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

@@ -35,6 +35,9 @@ export interface OfficeRecord {
   placement_type: string | null
 }
 
+export type OfficeDirectoryEntry = Pick<OfficeRecord,
+  'id' | 'region_id' | 'office_type_id' | 'name' | 'address' | 'postal_code' | 'latitude' | 'longitude'>
+
 export interface NamedRecord { id: string; name: string; unit?: string }
 
 export interface HeatingHypothesis {

@@ -21,7 +21,7 @@ const navigation: Record<Session['role'], { label: string; path: string }[]> = {
   regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
     { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }],
   office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }],
-  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Работы', path: '/calendar' }],
+  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Поставка тепла', path: '/heat-import' }, { label: 'Работы', path: '/calendar' }],
   engineer: [{ label: 'Календарь', path: '/calendar' }],
 }
 
@@ -94,7 +94,8 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
         <Route path="/" element={network ? <MonitoringView api={api} /> : redirect} />
         <Route path="/access" element={admin ? <AdminAccounts api={api} /> : redirect} />
         <Route path="/settings" element={admin ? <AdminCatalog api={api} /> : redirect} />
-        <Route path="/heat-import" element={admin ? <HeatImport api={api} /> : redirect} />
+        <Route path="/heat-import" element={admin || operator && session.office_id
+          ? <HeatImport api={api} officeId={operator ? session.office_id! : undefined} /> : redirect} />
         <Route path="/offices" element={network || regional ? <OfficeRegistry api={api} session={session} /> : redirect} />
         <Route path="/offices/:officeId" element={network || regional || officeManager ? <LiveOffice key={pathname} api={api} session={session} /> : redirect} />
         <Route path="/my-office" element={officeManager && session.office_id ? <Navigate to={{ pathname: officeUrl(session.office_id), search }} replace /> : redirect} />

@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
+    BigInteger, Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey, Index, Integer,
     MetaData, Numeric, String, Table, Text, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint, JSONB
@@ -48,6 +48,18 @@ office_field_values = Table(
     Column("values", JSONB, nullable=False),
 )
 Index("ix_offices_region_type", offices.c.region_id, offices.c.office_type_id)
+monitoring_revisions = Table(
+    "monitoring_revisions", metadata, Column("office_id", String(64), primary_key=True),
+    Column("revision", BigInteger, nullable=False),
+)
+monitoring_cache = Table(
+    "monitoring_cache", metadata, Column("resource", String(64), primary_key=True),
+    Column("period_start", Date, primary_key=True), Column("period_end", Date, primary_key=True),
+    Column("office_id", String(64), ForeignKey("offices.id", ondelete="CASCADE"), primary_key=True),
+    Column("revision", BigInteger, nullable=False), Column("analysis_status", String(80)),
+    Column("peer_status", String(80)), Column("charge", Numeric), Column("billed", Boolean, nullable=False),
+    Column("potential", Numeric), Column("positive_deviation", Numeric),
+)
 users = Table(
     "users", metadata, identifier(), Column("login", String(80), nullable=False, unique=True),
     Column("password_hash", Text, nullable=False), Column("role", String(24), nullable=False),

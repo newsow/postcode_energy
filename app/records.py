@@ -68,14 +68,18 @@ def meter_row(db, user, meter_id, *, lock=False):
     return meter
 
 
-def readings_query():
-    latest = select(revisions).where(revisions.c.reading_id == readings.c.id).order_by(
+def reading_revision_query(source):
+    latest = select(revisions).where(revisions.c.reading_id == source.c.id).order_by(
         revisions.c.revision.desc(),
     ).limit(1).lateral("latest_reading_revision")
     fields = [column for column in latest.c if column.name not in {"id", "reading_id"}]
-    return select(readings.c.id, readings.c.meter_id, latest.c.id.label("revision_id"), *fields).select_from(
-        readings.join(latest, readings.c.id == latest.c.reading_id).join(meter_office),
+    return select(source.c.id, source.c.meter_id, latest.c.id.label("revision_id"), *fields).select_from(
+        source.join(latest, source.c.id == latest.c.reading_id),
     )
+
+
+def readings_query():
+    return reading_revision_query(readings).join(meter_office, readings.c.meter_id == meters.c.id)
 
 
 def check_observed_at(meter, moment):

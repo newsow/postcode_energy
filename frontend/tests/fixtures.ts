@@ -25,14 +25,14 @@ export const accounts = [
 type ApiReply = { json: unknown; status?: number }
 type Override = (path: string, url: URL, method: string, body: unknown) => ApiReply | undefined
 
-export async function app(page: Page, role: Session['role'], override?: Override) {
+export async function app(page: Page, role: Session['role'], override?: Override, assignedOffice?: string) {
   await page.context().route('https://tile.openstreetmap.org/**', route => route.abort())
-  await page.addInitScript(role => {
+  await page.addInitScript(({ role, assignedOffice }) => {
     sessionStorage.setItem('postcode-energy.session.v1', JSON.stringify({
       access_token: 'local-test', expires_at: new Date(Date.now() + 3600000).toISOString(), role,
-      region_id: role === 'regional_manager' ? 'rt' : null, office_id: role === 'office_manager' ? 'office-0' : null,
+      region_id: role === 'regional_manager' ? 'rt' : null, office_id: assignedOffice ?? (role === 'office_manager' ? 'office-0' : null),
     }))
-  }, role)
+  }, { role, assignedOffice })
   const requests: string[] = []
   await page.context().route('**/api/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), params = url.searchParams
@@ -41,6 +41,7 @@ export async function app(page: Page, role: Session['role'], override?: Override
     const custom = override?.(path, url, request.method(), request.postDataJSON())
     if (custom) return route.fulfill(custom)
     let rows: unknown[]
+    if (path === '/office-directory') return route.fulfill({ json: offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id')) })
     if (path === '/offices') rows = offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id'))
     else if (path === '/regions') rows = regions
     else if (path === '/office-types') rows = types

@@ -83,6 +83,8 @@ function MonthlyReport({ report, office, assign }: { report: SupplyReport; offic
         <div className="calendar-key">{(Object.keys(marks) as (keyof typeof marks)[]).map(status => <span key={status}>
           <b data-status={status}>{marks[status]}</b>{statusLabels[status]}</span>)}</div>
         <button className="button supply-export" onClick={() => downloadReport(report, office.name)}><Download size={15} /> Скачать CSV за месяц</button>
+        {!!violations.length && <button className="button supply-export" onClick={() => downloadReport(report, office.name, true)}>
+          <Download size={15} /> Скачать отклонения для претензии</button>}
       </section>
       {selected && (dayOpen ? <Dialog title={dayLabel(selected.date)} onClose={() => setDayOpen(false)}>
         <DayDetail day={selected} office={office} inDialog assign={assign && ((reason, instructions) => {

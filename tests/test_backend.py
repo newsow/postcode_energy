@@ -164,6 +164,23 @@ def test_heat_supply_contract_and_monthly_statement(live):
     request(client, "POST", statements, 403, json=statement)
     request(client, "GET", "offices/demo-fixed/heat-supply", 404, params=january)
     request(client, "GET", report_path, 422, params={"month": "2025-01-02"})
+    request(client, "GET", "heat-supply-overview", 403, params=january)
+
+    login(client, "operator")
+    assert request(client, "POST", schedules, 201, json=schedule) == version
+    assert request(client, "POST", statements, 201, json=statement) == record
+    request(client, "POST", "contracts/demo-fixed-contract/temperature-schedules", 404, json=schedule)
+    request(client, "POST", "contracts/demo-fixed-contract/temperature-statements", 404, json=statement)
+    assert [row["id"] for row in request(client, "GET", "office-directory")] == ["demo-145"]
+
+    login(client, "regional_manager")
+    overview = request(client, "GET", "heat-supply-overview", params=dict(january, region_id="outside"))
+    assert overview["regions"] == [dict(id="demo-region", name="Демонстрационный регион", offices=2,
+                                        flagged=1, incomplete=2, checked=1)]
+    by_id = {office["id"]: office for office in overview["offices"]}
+    assert by_id["demo-145"]["checked_days"] == 3
+    assert by_id["demo-145"]["below_tolerance_days"] == by_id["demo-145"]["above_tolerance_days"] == 1
+    assert by_id["demo-fixed"]["checked_days"] == 0 and by_id["demo-fixed"]["insufficient_data_days"] == 31
 
 
 def test_heat_supply_uses_schedule_version_and_weather_source_for_each_day(live):
@@ -395,7 +412,18 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert card["potential_payment_savings_rub"] == "20400.00" and "charge_rub" not in card
     assert Decimal(report(client)["charge_rub"]) == 80400
 
+    period = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
+    with engine.begin() as connection:
+        password_hash = connection.scalar(select(users.c.password_hash).where(users.c.id == "regional_manager"))
+        connection.execute(insert(users).values(id="network", login="network", role="network_manager",
+                                                 password_hash=password_hash))
+    login(client, "network")
+    assert request(client, "GET", "analysis-periods") == [period]
     login(client, "regional_manager")
+    assert request(client, "GET", "analysis-periods") == [period]
+    assert request(client, "GET", "analysis-periods", params={"office_id": "demo-145"}) == [period]
+    assert request(client, "GET", "analysis-periods", params={"office_id": "demo-fixed"}) == []
+
     def totals():
         return request(client, "GET", "monitoring", params=params)["regions"][0]
 
@@ -419,6 +447,10 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert stale["potential_payment_savings_rub"] is None
     assert stale["actual_consumption"] == card["actual_consumption"]
     assert Decimal(report(client)["consumption"]) == 27
+    login(client, "regional_manager")
+    updated = request(client, "GET", "monitoring", params=params)
+    assert updated["offices"] == []
+    assert updated["regions"][0]["potential"] is None
 
 
 def test_processed_period_with_insufficient_data(live):

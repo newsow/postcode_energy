@@ -45,11 +45,11 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
   const [params, setParams] = useSearchParams()
   const [searchText, setSearchText] = useState('')
   const statusFilter = params.get('status') ?? ''
-  const visible = offices.filter(office => {
+  const visible = regionId ? offices.filter(office => {
     const status = statuses.get(office.id)
     const state = officeState(status)
     return (!statusFilter || statusFilter === state) && matchesOffice(office, searchText)
-  }).sort((a, b) => Number(needsReview(statuses.get(b.id))) - Number(needsReview(statuses.get(a.id))))
+  }).sort((a, b) => Number(needsReview(statuses.get(b.id))) - Number(needsReview(statuses.get(a.id)))) : []
   const map = <Suspense fallback={<p role="status">Загружаем карту…</p>}><NetworkMap {...{ regions, offices, stats, statuses, region }} filters={filterQuery} /></Suspense>
   return <>
     {regionId && <Breadcrumbs items={[...(regional ? [] : [{ label: 'Обзор сети', to: '/' }]), { label: region?.name ?? 'Регион' }]} />}
