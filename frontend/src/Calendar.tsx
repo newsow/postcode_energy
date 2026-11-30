@@ -22,7 +22,7 @@ function localTime(task: WorkTask) {
 }
 function kindLabel(task: WorkTask) { return workKinds[task.kind] ?? 'Работа' }
 
-export function WorkCalendar({ api, engineer }: { api: Api; engineer: boolean }) {
+export function WorkCalendar({ api, isAssignee }: { api: Api; isAssignee: boolean }) {
   const [revision, setRevision] = useState(0)
   const load = useCallback((signal: AbortSignal) => {
     void revision
@@ -35,11 +35,11 @@ export function WorkCalendar({ api, engineer }: { api: Api; engineer: boolean })
     setRevision((value) => value + 1)
   }
   return <Calendar tasks={result?.data ?? []} waiting={!result} error={result?.error ? apiMessage(result.error) : ''}
-    engineer={engineer} onComplete={complete} />
+    isAssignee={isAssignee} onComplete={complete} />
 }
 
-function Calendar({ tasks, waiting, error, engineer, onComplete }: {
-  tasks: WorkTask[]; waiting: boolean; error: string; engineer: boolean; onComplete: (id: string, notes: string) => Promise<void>
+function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
+  tasks: WorkTask[]; waiting: boolean; error: string; isAssignee: boolean; onComplete: (id: string, notes: string) => Promise<void>
 }) {
   const today = localDay(new Date())
   const firstPending = tasks.find((task) => !task.result && localDay(task.due_at, task.timezone) >= today)
@@ -82,7 +82,7 @@ function Calendar({ tasks, waiting, error, engineer, onComplete }: {
   }
 
   return <>
-    <PageTitle title={engineer ? 'Календарь работ' : 'Работы'} context={engineer ? 'Ваши выезды и проверки по отделениям.' : 'Календарь назначенных работ.'}>
+    <PageTitle title={isAssignee ? 'Календарь работ' : 'Работы'} context={isAssignee ? 'Ваши назначенные проверки и работы.' : 'Календарь назначенных работ.'}>
       <button className="button" onClick={() => setPicked(today)}>Сегодня</button>
     </PageTitle>
     <div className="calendar-layout">
@@ -122,20 +122,20 @@ function Calendar({ tasks, waiting, error, engineer, onComplete }: {
         <div><dt>Вид работы</dt><dd>{kindLabel(open)}</dd></div>
         <div><dt>Когда</dt><dd>{dateLabel(localDay(open.due_at, open.timezone))}, {localTime(open)} · местное время</dd></div>
         <div><dt>Куда</dt><dd>{open.office_name}<br />{open.address}</dd></div>
-        {!engineer && <div><dt>Инженер</dt><dd>{open.assignee}</dd></div>}
+        {!isAssignee && <div><dt>Исполнитель</dt><dd>{open.assignee}</dd></div>}
         <div><dt>Зачем</dt><dd>{open.reason}</dd></div>
         <div><dt>Что проверить</dt><dd>{open.instructions}</dd></div>
         {open.result && <div><dt>Результат</dt><dd>{open.result}</dd></div>}
       </dl>
-      {engineer && !open.result && <>
-        <label>Исход выезда<select name="outcome" defaultValue="" required><option value="" disabled>Выберите исход</option>
+      {isAssignee && !open.result && <>
+        <label>{open.kind === 'meter_check' ? 'Итог проверки' : 'Исход выезда'}<select name="outcome" defaultValue="" required><option value="" disabled>Выберите исход</option>
           {outcomes.map(outcome => <option key={outcome}>{outcome}</option>)}</select></label>
         <label>Комментарий<textarea name="notes" rows={3} required maxLength={1000} /></label>
         <label>Следующее действие (при необходимости)<input name="next" maxLength={1000} /></label>
       </>}
       {formError && <p className="form-error" role="alert">{formError}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={() => setOpen(undefined)}>Закрыть</button>
-        {engineer && !open.result && <button className="button button-primary" disabled={busy}>Сохранить результат</button>}</div>
+        {isAssignee && !open.result && <button className="button button-primary" disabled={busy}>Сохранить результат</button>}</div>
     </form></Dialog>}
   </>
 }

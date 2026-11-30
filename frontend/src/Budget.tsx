@@ -8,6 +8,7 @@ import { AppLink, PageTitle, PanelHeading, Summary } from './ui'
 
 type MonthReport = {
   charge: number | null; potential: number | null; assessed: number; billed: number; total: number
+  potentialOffices: number
   deviations: number | null; actual?: number | null; expected?: number | null; payment?: string | null
   monitoring?: MonitoringData; errors: string[]
 }
@@ -23,7 +24,8 @@ async function readMonth(api: Api, session: Session, resource: Resource, month: 
     if (analysis.status === 'rejected' && !(analysis.reason instanceof ApiError && analysis.reason.status === 404)) errors.push('Аналитика: ' + apiMessage(analysis.reason))
     return {
       charge: numeric(billing?.charge_rub ?? billing?.known_charge_rub), billed: Number(billing?.billing_status === 'complete'),
-      total: 1, potential: numeric(model?.potential_payment_savings_rub), payment: billing?.payment_type,
+      total: 1, potential: numeric(model?.potential_payment_savings_rub),
+      potentialOffices: Number(model?.potential_payment_savings_rub != null), payment: billing?.payment_type,
       actual: numeric(model?.actual_consumption ?? billing?.consumption), expected: numeric(model?.expected_consumption),
       assessed: Number(!!model && ['within_expected', 'review_required'].includes(model.analysis_status)), deviations: null, errors,
     }
@@ -35,6 +37,7 @@ async function readMonth(api: Api, session: Session, resource: Resource, month: 
   const assessed = regions.reduce((sum, row) => sum + row.assessed, 0)
   return {
     monitoring, charge: totalAmount(regions, 'charge'), potential: totalAmount(regions, 'potential'), assessed,
+    potentialOffices: regions.reduce((sum, row) => sum + (row.potential_offices ?? 0), 0),
     billed: regions.reduce((sum, row) => sum + row.billed, 0), total: regions.reduce((sum, row) => sum + row.offices, 0),
     deviations: assessed ? regions.reduce((sum, row) => sum + row.deviations, 0) : null, errors: [],
   }
@@ -100,7 +103,9 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
       <Summary metrics={[
         { label: 'Известные начисления', tone: now?.charge != null ? 'info' : undefined, value: now?.charge == null ? 'Нет данных' : rubles(now.charge),
           hint: now && (!office || now.charge != null) ? `Полный расчёт: ${now.billed} из ${now.total}` : undefined },
-        { label: 'Потенциал снижения платежей', tone: now?.potential != null ? 'positive' : undefined, value: rubles(now?.potential ?? null), hint: 'За выбранный месяц' },
+        { label: 'Потенциальная экономия', tone: (now?.potential ?? 0) > 0 ? 'positive' : undefined,
+          value: rubles(now?.potential ?? null), hint: 'Оценка по прогнозу модели за выбранный месяц',
+          note: now?.potential != null && <dd className="metric-hint">Расчёт в ₽ у {count(now.potentialOffices)} из {count(now.total)} отделений</dd> },
         office ? { label: 'Тип оплаты', value: ({ fixed: 'Фиксированная', metered: 'По счётчику', mixed: 'Смешанная' }[now?.payment ?? ''] ?? 'Нет данных') }
           : { label: 'Отделения с отклонениями', tone: now?.deviations ? 'warning' : undefined, value: now?.deviations == null ? 'Нет оценки' : count(now.deviations), hint: now ? `Оценено: ${now.assessed} из ${now.total}` : undefined },
       ]} />

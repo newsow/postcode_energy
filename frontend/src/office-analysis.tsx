@@ -6,7 +6,7 @@ import {
   ApiError, apiMessage, asMonth, decimalText, localMonthBounds, monthLabel, monthNow, officeUrl,
   previousMonth, unitLabel, useApiQuery,
 } from './backend'
-import type { AnalysisPeriod, AnalyticsResult, Api, Consumption } from './backend'
+import type { AnalysisPeriod, AnalyticsResult, Api, Consumption, HeatingHypothesis } from './backend'
 import { count, resources } from './format'
 import type { Resource } from './format'
 import { Badge, Empty, PanelHeading, Summary } from './ui'
@@ -221,18 +221,91 @@ function PeerPanel({ peers }: { peers: AnalyticsResult['peer_comparison'] }) {
   </section>
 }
 
+type ReviewRole = 'operator' | 'engineer'
+type ReviewStep = { title: string; basis: string; action: string; role: ReviewRole }
+const meterCheckTypes = new Set(['meter', 'reading_review', 'zero_usage_review', 'DATA_INPUT_ERROR', 'DATA_METER_ERROR', 'DATA_WRONG_BOUNDARY'])
+
+function aboveExpected(data?: AnalyticsResult) {
+  return data?.analysis_status === 'review_required' && data.actual_consumption != null
+    && data.expected_consumption != null && Number(data.actual_consumption) > Number(data.expected_consumption)
+}
+
+function primaryReview(resource: Resource, data: AnalyticsResult | undefined, codes: Set<string>, unit: string,
+  hasBuildingMeter: boolean, priorWater: boolean): ReviewStep | undefined {
+  if (codes.has('resource_absent')) return
+  if (hasBuildingMeter) return {
+    title: 'Уточнить границу учёта', basis: 'Счётчик измеряет расход всего здания.',
+    action: 'Сверьте со схемой учёта, какие помещения подключены к прибору и есть ли отдельный счётчик отделения.', role: 'operator',
+  }
+  if (codes.has('reading_decreased')) return {
+    title: 'Сверить показания счётчика', basis: 'Конечное показание меньше начального.',
+    action: 'Сверьте оба показания, даты и номер счётчика с первичным документом.', role: 'operator',
+  }
+  if (codes.has('meter_reset')) return {
+    title: 'Сверить сброс или замену', basis: 'В выбранном периоде зарегистрирован сброс счётчика.',
+    action: 'Сверьте даты, номер счётчика и показания до и после события с актом.', role: 'operator',
+  }
+  const reading = data?.hypotheses.find(item => meterCheckTypes.has(item.type))
+  if (reading) return { title: reading.description, basis: reading.evidence[0], action: reading.recommended_action, role: 'operator' }
+  if (data?.actual_consumption != null && Number(data.actual_consumption) === 0 && Number(data.expected_consumption_lower) > 0) {
+    return { title: 'Подтвердить нулевой расход',
+      basis: `Факт 0 ${unit}; нижняя граница ожидания ${amount(data.expected_consumption_lower, unit)}.`,
+      action: 'Сверьте оба показания с первичным документом и уточните, работало ли отделение.', role: 'operator' }
+  }
+  if (codes.has('no_exact_interval')) return {
+    title: 'Проверить полноту показаний', basis: 'За выбранный период отсутствует точный интервал учёта отделения.',
+    action: 'Сверьте даты и значения на границах периода с журналом показаний.', role: 'operator',
+  }
+  const peerReview = resource === 'electricity' && data?.peer_comparison?.status === 'persistently_above_peers'
+  if (!data || (!aboveExpected(data) && !peerReview)) return
+  const basis = `Факт ${amount(data.actual_consumption, unit)}, прогноз ${amount(data.expected_consumption, unit)}.`
+  if (resource === 'electricity') return {
+    title: 'Снять контрольные показания вне смены',
+    basis: peerReview ? basis + ' Расход устойчиво выше ориентира по аналогам.' : basis,
+    action: 'Запишите показания счётчика после закрытия и перед открытием в две обычные смены.', role: 'operator',
+  }
+  if (resource === 'water') return {
+    title: 'Проверить расход воды при закрытых кранах', basis: priorWater ? basis + ' Предыдущий месяц также выше прогноза.' : basis,
+    action: 'Снимите два показания с небольшим интервалом при закрытых кранах. Передайте инженеру результат, если расход продолжается.',
+    role: 'operator',
+  }
+  const check = data.hypotheses[0]
+  return check ? { title: check.description, basis: check.evidence[0] ?? basis, action: check.recommended_action, role: 'engineer' }
+    : { title: 'Проверить температуру помещений', basis, action: 'Измерьте температуру в нескольких помещениях в рабочее время.',
+      role: 'operator' }
+}
+
+function HypothesisDetails({ items }: { items: HeatingHypothesis[] }) {
+  return <details className="hypothesis"><summary>Другие гипотезы ({items.length})</summary>
+    {items.map((item, index) => <div key={`${item.type}/${index}`}>
+      <h3>{item.description}</h3>
+      <ul>{item.evidence.map((evidence, evidenceIndex) => <li key={evidenceIndex}>{evidence}</li>)}</ul>
+      <p>{item.recommended_action}</p>
+    </div>)}
+  </details>
+}
+
 export function AnalyticsPanel({ api, id, resource, month, availableMonths, assign }: {
-  api: Api; id: string; resource: Resource; month: string; availableMonths: string[]; assign?: (reason: string, instructions: string) => void
+  api: Api; id: string; resource: Resource; month: string; availableMonths: string[]
+  assign?: (reason: string, instructions: string, role: ReviewRole) => void
 }) {
   const [attempt, setAttempt] = useState(0)
   const [compare, setCompare] = useState<string | null>(null)
-  const load = useCallback((signal: AbortSignal) => {
+  const prevMonth = previousMonth(month)
+  const comparePriorWater = resource === 'water' && availableMonths.includes(prevMonth)
+  const load = useCallback(async (signal: AbortSignal) => {
     void attempt
-    return loadPeriod(api, id, resource, month, signal)
-  }, [api, id, resource, month, attempt])
+    const period = await loadPeriod(api, id, resource, month, signal)
+    const current = period.analysis.status === 'fulfilled' ? period.analysis.value : undefined
+    if (!comparePriorWater || !aboveExpected(current)) return { period, priorWater: false }
+    const prior = await api<AnalyticsResult>(officeUrl(id) + '/analytics?' + new URLSearchParams({
+      resource, ...localMonthBounds(prevMonth),
+    }), { signal }).catch(() => undefined)
+    return { period, priorWater: prior?.freshness_status === 'current' && !!aboveExpected(prior) }
+  }, [api, id, resource, month, attempt, comparePriorWater, prevMonth])
   const query = useApiQuery(load)
   if (!query?.data) return <section className="panel"><p className="panel-foot" role="status">Загружаем аналитику и начисление…</p></section>
-  const result = query.data
+  const { period: result, priorWater } = query.data
   const { analysis, bill } = result
   const data = analysis.status === 'fulfilled' ? analysis.value : undefined
   const status = data && statuses[data.analysis_status as keyof typeof statuses]
@@ -273,12 +346,15 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
 
   const codes = new Set([...(data?.status_reasons ?? []), ...(billing?.status_reasons ?? [])])
   const absent = codes.has('resource_absent')
-  const buildingMeter = codes.has('measurement_scope_not_office')
+  const buildingMeter = codes.has('measurement_scope_not_office') || data?.expected_consumption == null
+    && !!billing?.intervals.length && billing.intervals.every(interval => interval.measurement_scope === 'building')
   const missingReadings = codes.has('no_exact_interval') || billing?.data_status === 'unavailable' && billing.intervals.length === 0
   const reason = absent ? ['Ресурс не подключён в реестре', 'Проверьте паспорт отделения или выберите другой ресурс.']
     : buildingMeter ? ['Общедомовой счётчик', 'Прибор измеряет расход всего здания. Чтобы определить расход отделения, нужны показания отдельного счётчика.']
     : missingReadings ? ['Недостаточно показаний за месяц', 'Для расчёта расхода нужны показания на границах выбранного периода.']
     : undefined
+  const review = primaryReview(resource, data, codes, unit, buildingMeter, priorWater)
+  const details = (data?.hypotheses ?? []).filter(item => item.description !== review?.title || item.recommended_action !== review.action)
   return <>
     <section className="panel live-analytics">
       <PanelHeading title="Расход за период" subtitle={monthLabel(month)} end={status && <Badge tone={stale ? 'gray' : status.tone}>{stale ? 'Расчёт устарел' : status.text}</Badge>} />
@@ -292,13 +368,14 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
       {data?.analysis_status === 'insufficient_data' && !data.status_reasons.some((code) => reasons[code]) && <p className="panel-foot">Для сравнения за выбранный период не хватает исходных данных.</p>}
       {(!reason || values.actual != null) && (data || values.actual != null) && <Summary metrics={metrics} />}
     </section>
-    {!!data?.hypotheses.length && <section className="panel"><PanelHeading title="Что проверить" />
-      {data.hypotheses.map((hypothesis, index) => <div className="hypothesis" key={`${hypothesis.type}/${index}`}>
-        <h3>{hypothesis.description}</h3>
-        <ul>{hypothesis.evidence.map((evidence, evidenceIndex) => <li key={evidenceIndex}>{evidence}</li>)}</ul>
-        <p><strong>Действие</strong> · {hypothesis.recommended_action}</p>
-        {assign && !stale && <button className="button button-primary" onClick={() => assign(hypothesis.description, hypothesis.recommended_action)}>Назначить проверку</button>}
-      </div>)}
+    {(review || !!details.length) && <section className="panel"><PanelHeading title="Что проверить" />
+      {review && <div className="hypothesis">
+        <h3>{review.title}</h3><p>{review.basis}</p>
+        <p><strong>Действие</strong> · {review.action}</p>
+        <p><strong>Ответственный</strong> · {review.role === 'operator' ? 'Сотрудник отделения' : 'Инженер'}</p>
+        {assign && !stale && <button className="button button-primary" onClick={() => assign(review.title, review.action, review.role)}>Назначить проверку</button>}
+      </div>}
+      {!!details.length && <HypothesisDetails items={details} />}
     </section>}
     {resource === 'electricity' && !reason && data?.analysis_status !== 'not_applicable' && (data || values.actual != null) && <PeerPanel peers={data?.peer_comparison} />}
     {isWater && !reason && data?.analysis_status !== 'not_applicable' && <WaterComparison api={api} id={id} month={month} otherMonth={otherMonth} result={result}

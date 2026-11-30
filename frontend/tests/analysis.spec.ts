@@ -35,8 +35,41 @@ for (const role of ['regional_manager', 'network_manager'] as const) {
     await assign.click()
     await expect(page.getByLabel('Причина')).toHaveValue(analysis.hypotheses[0].description)
     await expect(page.getByLabel('Что проверить')).toHaveValue(analysis.hypotheses[0].recommended_action)
+    await expect(page.getByLabel('Сотрудник отделения')).toHaveValue('op')
   })
 }
+
+test('Слабые версии электричества раскрываются отдельно, в задачу попадает замер', async ({ page }) => {
+  const extra = { ...analysis.hypotheses[0], type: 'ELEC_COOLING', description: 'Проверка кондиционирования' }
+  await app(page, 'network_manager', path => path.endsWith('/analytics') ? { json: {
+    ...analysis, actual_consumption: '30', expected_consumption: '20', hypotheses: [extra],
+  } } : undefined)
+  await page.goto('/offices/office-0?resource=electricity&period=2025-09')
+  await expect(page.getByRole('heading', { name: 'Снять контрольные показания вне смены' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: extra.description })).toBeHidden()
+  await page.getByText('Другие гипотезы (1)').click()
+  await expect(page.getByRole('heading', { name: extra.description })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Назначить проверку' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Назначить проверку' }).click()
+  await expect(page.getByLabel('Что проверить')).toHaveValue(/после закрытия и перед открытием/)
+})
+
+test('Для воды с перерасходом в предыдущий месяц показывается один локальный замер', async ({ page }) => {
+  await app(page, 'network_manager', (path, url) => {
+    if (path === '/analysis-periods') return { json: [
+      { resource: 'water', start: '2025-08-01', end: '2025-09-01' },
+      { resource: 'water', start: '2025-09-01', end: '2025-10-01' },
+    ] }
+    if (path.endsWith('/analytics')) return { json: {
+      ...analysis, unit: 'm3', period_start: url.searchParams.get('start'),
+      actual_consumption: '30', expected_consumption: '20', hypotheses: [],
+    } }
+  })
+  await page.goto('/offices/office-0?resource=water&period=2025-09')
+  await expect(page.getByRole('heading', { name: 'Проверить расход воды при закрытых кранах' })).toBeVisible()
+  await expect(page.getByText(/Предыдущий месяц также выше прогноза/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Назначить проверку' })).toHaveCount(1)
+})
 
 test('Расход за шесть месяцев оставляет разрыв, паспорт сохраняет перерыв и дни закрытия', async ({ page }) => {
   await app(page, 'network_manager', (path) => {

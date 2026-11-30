@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.accounting import report
-from app.analytics import get_analytics, valid_period
+from app.analytics import get_analytics, positive_deviation, valid_period
 from app.auth import Snapshot, SnapshotUser, office_scope
 from app.schemas import Id
 from app.tables import analytics_results, contracts, office_resources, offices
@@ -32,6 +32,8 @@ class RegionMonitoring(BaseModel):
     charge: Decimal | None = None
     billed: int = 0
     potential: Decimal | None = None
+    potential_offices: int = 0
+    positive_deviation: Decimal | None = None
 
 
 class OfficeMonitoring(BaseModel):
@@ -91,7 +93,11 @@ def monitoring(resource: Id, start: date, end: date, db: Snapshot, user: Snapsho
                 statuses.append(OfficeMonitoring(id=office_id, status=result.analysis_status, peer_status=peer_status))
                 group.assessed += int(result.analysis_status in {"within_expected", "review_required"})
                 group.deviations += int(result.analysis_status == "review_required" or peer_status == "persistently_above_peers")
+                excess = positive_deviation(result)
+                if excess is not None:
+                    group.positive_deviation = (group.positive_deviation or Decimal(0)) + excess
                 if result.potential_payment_savings_rub is not None:
+                    group.potential_offices += 1
                     group.potential = (group.potential or Decimal(0)) + result.potential_payment_savings_rub
         if office_id in charge_ids:
             bill = report(office_id, resource, start, end, db, user)

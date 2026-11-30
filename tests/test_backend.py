@@ -16,7 +16,7 @@ from app import cli, db, main
 from app.analytics import AnalyticsImport, import_result
 from app.auth import hasher
 from app.cli import export_intervals, seed_demo
-from app.tables import analytics_results, offices, users
+from app.tables import analytics_results, contracts, offices, tariffs, users
 
 PASSWORD = "integration-test-password"
 JAN = "2025-01-01T00:00:00+03:00"
@@ -392,13 +392,31 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert card["deviation_consumption"] == "6.8"
     assert card["analysis_status"] == "review_required" and card["freshness_status"] == "current"
     assert card["hypotheses"][0]["recommended_action"] == "Проверить настройки отопления"
-    assert card["potential_payment_savings_rub"] is None and "charge_rub" not in card
+    assert card["potential_payment_savings_rub"] == "20400.00" and "charge_rub" not in card
     assert Decimal(report(client)["charge_rub"]) == 80400
+
+    login(client, "regional_manager")
+    def totals():
+        return request(client, "GET", "monitoring", params=params)["regions"][0]
+
+    row = totals()
+    assert (row["potential"], row["potential_offices"], Decimal(row["positive_deviation"])) == ("20400.00", 1, Decimal("6.8"))
+    with engine.begin() as connection:
+        connection.execute(tariffs.update().where(tariffs.c.id == "demo-heat-rate")
+                           .values(valid_to=text("DATE '2025-01-20'")))
+    row = totals()
+    assert row["potential"] is None and row["potential_offices"] == 0 and Decimal(row["positive_deviation"]) == Decimal("6.8")
+    with engine.begin() as connection:
+        connection.execute(contracts.update().where(contracts.c.id == "demo-metered")
+                           .values(payment_type="fixed", monthly_amount_rub="60000"))
+    row = totals()
+    assert (row["potential"], row["potential_offices"]) == ("0.00", 1)
 
     login(client, "operator")
     request(client, "PATCH", "readings/heat-145-feb", json={"value": "127", "reason": "Уточнение показания"})
     stale = request(client, "GET", path, params=params)
     assert stale["freshness_status"] == "stale"
+    assert stale["potential_payment_savings_rub"] is None
     assert stale["actual_consumption"] == card["actual_consumption"]
     assert Decimal(report(client)["consumption"]) == 27
 
@@ -762,11 +780,18 @@ def test_workspaces_access_and_assignments(live):
     engineers = request(client, "GET", "offices/demo-145/available-engineers")
     assert regional_engineer["id"] in {person["id"] for person in engineers}
     request(client, "POST", "work-tasks", 404, json={**task, "assignee_id": account["id"]})
+    assert "operator" in {row["id"] for row in request(client, "GET", "offices/demo-145/available-operators")}
+    request(client, "POST", "work-tasks", 404, json={**task, "office_id": "demo-fixed", "assignee_id": "operator"})
+    request(client, "POST", "work-tasks", 404, json={**task, "kind": "maintenance", "assignee_id": "operator"})
+    operator_task = request(client, "POST", "work-tasks", 201, json={**task, "assignee_id": "operator"})
     network_task = request(client, "POST", "work-tasks", 201, json=task)
     assert network_task["id"] in {item["id"] for item in request(client, "GET", "work-tasks")}
     request(client, "PATCH", f"work-tasks/{network_task['id']}", 403, json={"result": "Закрыть работу"})
     login(client, "operator")
     request(client, "POST", "work-tasks", 403, json=task)
+    assert {item["id"] for item in request(client, "GET", "work-tasks")} == {operator_task["id"]}
+    request(client, "PATCH", f"work-tasks/{network_task['id']}", 404, json={"result": "Чужая работа"})
+    assert request(client, "PATCH", f"work-tasks/{operator_task['id']}", json={"result": "Показания сверены"})["status"] == "completed"
     login(client, "office_manager")
     request(client, "POST", "work-tasks", 404, json={**task, "office_id": "demo-fixed"})
     assigned = request(client, "POST", "work-tasks", 201, json=task)

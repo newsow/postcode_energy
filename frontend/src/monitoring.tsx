@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Api } from './backend'
-import { apiMessage, localMonthBounds, officeUrl, useApiQuery } from './backend'
-import { count, coverage, rubles } from './format'
+import { apiMessage, localMonthBounds, monthLabel, officeUrl, useApiQuery } from './backend'
+import { count, coverage, quantity, resources, rubles } from './format'
 import { useDirectory } from './live-offices'
 import { AnalysisFilters, useAnalysisFilters } from './office-analysis'
 import { AppLink, Badge, Breadcrumbs, Empty, PageTitle, PanelHeading, Summary } from './ui'
@@ -26,6 +26,10 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
   const region = regionId ? regions.find((entry) => entry.id === regionId) : undefined
   const filterQuery = { resource: filters.resource, period: filters.month }
   const rows = data?.regions ?? []
+  const potential = totalAmount(rows, 'potential')
+  const positiveDeviation = totalAmount(rows, 'positive_deviation')
+  const pricedOffices = rows.reduce((sum, row) => sum + (row.potential_offices ?? 0), 0)
+  const officesInScope = rows.reduce((sum, row) => sum + row.offices, 0)
   const stats = useMemo(() => new Map(data?.regions.map(entry => [entry.id, entry])), [data])
   const statuses = useMemo(() => new Map(data?.offices.map(entry => [entry.id, entry])), [data])
   const assessed = rows.reduce((sum, row) => sum + row.assessed, 0)
@@ -57,7 +61,12 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
     <Summary metrics={[
       { label: 'Начисления', tone: totalAmount(rows, 'charge') != null ? 'info' : undefined, value: data ? rubles(totalAmount(rows, 'charge')) : '—',
         hint: rows.some((item) => item.charge != null) ? `Полный расчёт у ${count(rows.reduce((sum, item) => sum + item.billed, 0))} из ${count(offices.length)} отделений` : undefined },
-      { label: 'Потенциал снижения платежей', tone: totalAmount(rows, 'potential') != null ? 'positive' : undefined, value: data ? rubles(totalAmount(rows, 'potential')) : '—' },
+      { label: 'Потенциальная экономия', tone: potential != null && potential > 0 ? 'positive' : undefined,
+        value: data ? rubles(potential) : '—',
+        hint: data ? 'Оценка по прогнозу модели при снижении расхода до ожидаемого уровня' : undefined,
+        note: data && <dd className="metric-hint">{resources[filters.resource].name} · {monthLabel(filters.month)}
+          {potential != null && ` · Расчёт в ₽ у ${count(pricedOffices)} из ${count(officesInScope)} отделений`}
+          {positiveDeviation != null && ` · Выше прогноза: ${quantity(positiveDeviation)} ${resources[filters.resource].unit}`}</dd> },
       { tone: attention.length ? 'warning' : undefined, label: regionId ? 'Отделения с отклонениями' : 'Регионы с отклонениями',
         value: data && assessed ? count(regionId ? rows.reduce((sum, row) => sum + row.deviations, 0) : attention.length) : '—' },
       { label: 'Отделения с оценкой', tone: data ? 'info' : undefined, value: data ? coverage(assessed, offices.length) : '—',

@@ -48,6 +48,7 @@ export async function app(page: Page, role: Session['role'], override?: Override
     else if (path === '/analysis-periods') return route.fulfill({ json: [july, september] })
     else if (path === '/monitoring') return route.fulfill({ json: { regions: [], offices: [] } })
     else if (path.endsWith('/available-engineers')) return route.fulfill({ json: [{ id: 'e', login: 'Инженер 1' }] })
+    else if (path.endsWith('/available-operators')) return route.fulfill({ json: [{ id: 'op', login: 'Оператор 1' }] })
     else if (path.endsWith('/analytics')) return route.fulfill({ json: { ...analysis, period_start: params.get('start') } })
     else if (path.endsWith('/consumption')) return route.fulfill({ json: bill })
     else if (/^\/offices\/[^/]+$/.test(path)) return route.fulfill({ json: offices.find(o => path.endsWith('/' + o.id)) })

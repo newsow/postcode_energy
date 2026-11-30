@@ -21,7 +21,7 @@ const navigation: Record<Session['role'], { label: string; path: string }[]> = {
   regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
     { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }],
   office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }],
-  operator: [{ label: 'Ввод показаний', path: '/readings' }],
+  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Работы', path: '/calendar' }],
   engineer: [{ label: 'Календарь', path: '/calendar' }],
 }
 
@@ -74,6 +74,7 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const network = session.role === 'network_manager'
   const regional = session.role === 'regional_manager'
   const engineer = session.role === 'engineer'
+  const operator = session.role === 'operator'
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
   const current = navigation[session.role].find(item => item.path === pathname)
@@ -100,7 +101,8 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
         <Route path="/my-region" element={regional && session.region_id ? <MonitoringView api={api} regionId={session.region_id} regional /> : redirect} />
         <Route path="/regions/:regionId" element={<RegionRoute api={api} session={session} home={home} />} />
         <Route path="/regions/:regionId/offices/:officeId" element={network || regional ? <LegacyOffice /> : redirect} />
-        <Route path="/calendar" element={engineer || officeManager || regional || network ? <WorkCalendar api={api} engineer={engineer} /> : redirect} />
+        <Route path="/calendar" element={engineer || operator || officeManager || regional || network
+          ? <WorkCalendar api={api} isAssignee={engineer || operator} /> : redirect} />
         <Route path="/work" element={<Navigate to="/calendar" replace />} />
         <Route path="/readings" element={session.role === 'operator' && session.office_id ? <LiveReadings api={api} officeId={session.office_id} /> : redirect} />
         <Route path="/compare" element={network || regional ? <LiveComparison api={api} regionId={session.region_id ?? undefined} /> : redirect} />
