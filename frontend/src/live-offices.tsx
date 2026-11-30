@@ -63,13 +63,15 @@ export function OfficeRegistry({ api, session }: { api: Api; session: Session })
   </>
 }
 
-type WorkDraft = { reason: string; instructions: string; title?: string }
+type WorkDraft = { reason: string; instructions: string; title?: string; assigneeRole?: 'operator' | 'engineer' }
 function AssignWork({ api, office, initial, close, saved }: {
   api: Api; office: OfficeRecord; initial: WorkDraft; close: () => void; saved: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const load = useCallback((signal: AbortSignal) => api<{ id: string; login: string }[]>(officeUrl(office.id) + '/available-engineers', { signal }), [api, office.id])
+  const localCheck = initial.assigneeRole === 'operator'
+  const load = useCallback((signal: AbortSignal) => api<{ id: string; login: string }[]>(
+    officeUrl(office.id) + (localCheck ? '/available-operators' : '/available-engineers'), { signal }), [api, office.id, localCheck])
   const query = useApiQuery(load)
   const engineers = query?.data ?? []
 
@@ -85,13 +87,16 @@ function AssignWork({ api, office, initial, close, saved }: {
   }
 
   return <Dialog title="Назначить работу" onClose={close}>
-    {!query ? <p role="status" className="panel-foot">Загружаем список инженеров…</p> : query.error ? <p role="alert" className="panel-foot">{apiMessage(query.error)}</p> : !engineers.length
-      ? <Empty title="Нет доступных инженеров" description="Попросите администратора добавить учётную запись инженера для этого региона." />
+    {!query ? <p role="status" className="panel-foot">Загружаем исполнителей…</p> : query.error ? <p role="alert" className="panel-foot">{apiMessage(query.error)}</p> : !engineers.length
+      ? <Empty title={localCheck ? 'Нет сотрудника по учёту' : 'Нет доступных инженеров'} description={localCheck
+        ? 'Попросите администратора добавить оператора для этого отделения.' : 'Попросите администратора добавить учётную запись инженера для этого региона.'} />
       : <form className="form" onSubmit={submit}>
         <p>{office.name} · {office.address}</p>
-        <label>Вид работы<select name="kind">{Object.entries(workKinds).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
+        <label>Вид работы<select name="kind">{Object.entries(workKinds).filter(([key]) => !localCheck || key === 'meter_check')
+          .map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
         <label>Название<input name="title" defaultValue={initial.title ?? (initial.instructions ? 'Проверка по аналитике' : '')} maxLength={200} required /></label>
-        <label>Инженер<select name="assignee_id" defaultValue={engineers.length === 1 ? engineers[0].id : ''} required><option value="" disabled>Выберите инженера</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
+        <label>{localCheck ? 'Сотрудник отделения' : 'Инженер'}<select name="assignee_id" defaultValue={engineers.length === 1 ? engineers[0].id : ''} required>
+          <option value="" disabled>Выберите исполнителя</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
         <label>Дата и время в отделении<input name="due_at" type="datetime-local" required /></label>
         <label>Причина<input name="reason" defaultValue={initial.reason} maxLength={1000} required /></label>
         <label>Что проверить<textarea name="instructions" defaultValue={initial.instructions} maxLength={1000} rows={3} required /></label>
@@ -181,12 +186,12 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
     </div>
     {tab === 'analysis' && latest && !filters.availableMonths.includes(filters.month) &&
       <p className="notice">Доступный период — {monthLabel(latest)} <button className="button" onClick={() => filters.update('period', latest)}>Открыть</button></p>}
-    {assigned && <p className="notice" role="status">Работа назначена. Инженер увидит её в календаре. <AppLink to="/calendar">Открыть календарь</AppLink></p>}
+    {assigned && <p className="notice" role="status">Работа назначена. Исполнитель увидит её в календаре. <AppLink to="/calendar">Открыть календарь</AppLink></p>}
     {tab === 'heat-supply' ? <HeatSupply api={api} office={office} month={filters.month}
       assign={canAssign ? (reason, instructions) => setAction({ title: 'Проверка поставки тепла', reason, instructions }) : undefined} />
       : tab === 'passport' ? <OfficePassport api={api} office={office} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>
       : <AnalyticsPanel api={api} id={office.id} resource={filters.resource} month={filters.month} availableMonths={filters.availableMonths}
-        assign={canAssign ? (reason, instructions) => setAction({ reason, instructions }) : undefined} />}
+        assign={canAssign ? (reason, instructions, assigneeRole) => setAction({ reason, instructions, assigneeRole }) : undefined} />}
     {action && <AssignWork api={api} office={office} initial={action} close={() => setAction(null)} saved={() => { setAction(null); setAssigned(true) }} />}
   </>
 }

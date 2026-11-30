@@ -176,6 +176,22 @@ def status(complete, known):
     return "partial" if known is not None else "unavailable"
 
 
+def payment_reduction(db, service_id, start, end, reduction):
+    contract = db.execute(select(contracts.c.id, contracts.c.payment_type).where(
+        contracts.c.office_resource_id == service_id, contracts.c.valid_from <= start,
+        contracts.c.valid_to.is_(None) | (contracts.c.valid_to >= end),
+    )).one_or_none()
+    if contract is None:
+        return None
+    if contract.payment_type == "fixed":
+        return Decimal("0.00")
+    rate = db.scalar(select(tariffs.c.rate_rub_per_unit).where(
+        tariffs.c.contract_id == contract.id, tariffs.c.valid_from <= start,
+        tariffs.c.valid_to.is_(None) | (tariffs.c.valid_to >= end),
+    ))
+    return None if rate is None else (reduction * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 @router.get("/offices/{office_id}/consumption")
 def report(office_id: Id, resource: Id, start: date, end: date, db: Snapshot,
            user: SnapshotUser) -> Consumption:

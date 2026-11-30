@@ -161,6 +161,17 @@ def available_engineers(office_id: Id, db: Db, user: User) -> list[dict[str, str
     return db.execute(engineers_query(office).order_by(users.c.login)).mappings().all()
 
 
+def operators_query(office):
+    return select(users.c.id, users.c.login).where(users.c.role == "operator", users.c.office_id == office["id"])
+
+
+@router.get("/offices/{office_id}/available-operators")
+def available_operators(office_id: Id, db: Db, user: User) -> list[dict[str, str]]:
+    manager_only(user)
+    office = office_row(db, user, office_id)
+    return db.execute(operators_query(office).order_by(users.c.login)).mappings().all()
+
+
 task_query = select(
     maintenance_tasks.c.id, maintenance_tasks.c.office_id, maintenance_tasks.c.assignee_id,
     maintenance_tasks.c.kind, maintenance_tasks.c.title, maintenance_tasks.c.reason,
@@ -174,9 +185,11 @@ task_query = select(
 
 @router.get("/work-tasks")
 def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[WorkTask]:
-    """List work in the manager's scope, or assigned to the current engineer."""
-    if user["role"] == "engineer":
+    """List work in the manager's scope or work assigned to the current user."""
+    if user["role"] in {"engineer", "operator"}:
         query = task_query.where(maintenance_tasks.c.assignee_id == user["id"])
+        if user["role"] == "operator":
+            query = query.where(maintenance_tasks.c.office_id == user["office_id"])
     else:
         manager_only(user)
         query = office_scope(task_query, user)
@@ -186,10 +199,14 @@ def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> lis
 
 @router.post("/work-tasks", status_code=201)
 def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
-    """Assign an eligible engineer to an active office in the manager's scope."""
+    """Assign an engineer or a meter check to an operator of the same office."""
     manager_only(user)
     office = office_row(db, user, body.office_id, active=True)
-    get_row(db, engineers_query(office).where(users.c.id == body.assignee_id).with_for_update())
+    engineer = db.execute(engineers_query(office).where(users.c.id == body.assignee_id).with_for_update()).first()
+    if engineer is None:
+        if body.kind != "meter_check":
+            raise HTTPException(404, "Not found")
+        get_row(db, operators_query(office).where(users.c.id == body.assignee_id).with_for_update())
     due_at = body.due_at
     if due_at.tzinfo is None:
         zone = ZoneInfo(office["timezone"])
@@ -202,11 +219,12 @@ def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
 
 @router.patch("/work-tasks/{task_id}")
 def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> WorkTask:
-    if user["role"] != "engineer":
-        raise HTTPException(403, "Only the assigned engineer can complete work")
-    task = get_row(db, task_query.where(maintenance_tasks.c.id == task_id,
-                                       maintenance_tasks.c.assignee_id == user["id"])
-                   .with_for_update(of=maintenance_tasks))
+    if user["role"] not in {"engineer", "operator"}:
+        raise HTTPException(403, "Only the assignee can complete work")
+    query = task_query.where(maintenance_tasks.c.id == task_id, maintenance_tasks.c.assignee_id == user["id"])
+    if user["role"] == "operator":
+        query = query.where(maintenance_tasks.c.office_id == user["office_id"])
+    task = get_row(db, query.with_for_update(of=maintenance_tasks))
     if task["status"] == "completed":
         raise HTTPException(409, "This work has already been completed")
     change(db, maintenance_tasks, task_id, {"result": body.result, "status": "completed"})

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field, JsonValue, StringConstraints, ValidationInfo, field_validator, model_validator
 from sqlalchemy import insert, select, update
 
+from app.accounting import payment_reduction
 from app.analytics_input import input_rows
 from app.analytics_snapshot import period_bounds, period_snapshot
 from app.auth import Snapshot, SnapshotUser
@@ -135,6 +136,16 @@ class AnalyticsImport(AnalyticsResult):
 
 class AnalyticsResponse(AnalyticsResult):
     freshness_status: Literal["current", "stale"] | None = None
+    potential_payment_savings_rub: Quantity | None = None
+
+
+def positive_deviation(result):
+    if (result.freshness_status != "current" or result.data_status != "complete"
+            or result.analysis_status not in {"within_expected", "review_required"}
+            or result.actual_consumption is None or result.expected_consumption is None
+            or result.actual_consumption == 0 < result.expected_consumption_lower):
+        return None
+    return max(Decimal(0), result.actual_consumption - result.expected_consumption)
 
 
 def valid_period(start, end):
@@ -302,4 +313,8 @@ def get_analytics(office_id: Id, resource: Id, start: date, end: date,
 
     current = next((row for row in rows if is_current(row)), None)
     row = current if current is not None else rows[0]
-    return AnalyticsResponse(**row["payload"], freshness_status="current" if current is not None else "stale")
+    result = AnalyticsResponse(**row["payload"], freshness_status="current" if current is not None else "stale")
+    reduction = positive_deviation(result)
+    if reduction is not None:
+        result.potential_payment_savings_rub = payment_reduction(db, service_id, start, end, reduction)
+    return result

@@ -65,6 +65,28 @@ test('Инженер сохраняет исход и следующее дей�
   await expect(page.getByText('Пломбу установили.')).toBeVisible()
 })
 
+test('Оператор завершает контрольный замер в календаре', async ({ page }) => {
+  let saved = ''
+  const task = { id: '1', kind: 'meter_check', title: 'Снять контрольные показания', timezone: 'Europe/Moscow',
+    due_at: new Date().toISOString(), office_name: 'Казань 1', address: 'ул. Мира, 1',
+    reason: 'Расход выше прогноза', instructions: 'Снять два показания при закрытых кранах.' }
+  await app(page, 'operator', (path, _, method, body) => {
+    if (path === '/work-tasks') return { json: [{ ...task, result: saved || null }] }
+    if (method === 'PATCH' && path === '/work-tasks/1') {
+      saved = (body as { result: string }).result
+      return { json: {} }
+    }
+  })
+  await page.goto('/calendar')
+  await page.getByRole('button', { name: task.title }).click()
+  await expect(page.getByText(task.instructions)).toBeVisible()
+  await page.getByLabel('Итог проверки').selectOption('Проблема не подтвердилась')
+  await page.getByLabel('Комментарий').fill('После закрытия кранов расход прекратился.')
+  await page.getByRole('button', { name: 'Сохранить результат' }).click()
+  await expect(page.getByText('Выполнена', { exact: true })).toBeVisible()
+  expect(saved).toContain('После закрытия кранов расход прекратился.')
+})
+
 test('Сотруднику можно назначить отделение в конце реестра из 20 001 записи', async ({ page }) => {
   let saved
   const requests = await app(page, 'admin', (path, url, method, body) => {

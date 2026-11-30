@@ -1,6 +1,23 @@
 import { expect, test } from '@playwright/test'
 import { app, chooseOffice } from './fixtures'
 
+test('На главной есть прогнозная экономия и покрытие расчёта', async ({ page }) => {
+  await app(page, 'network_manager', path => path === '/monitoring' ? { json: {
+    regions: [
+      { id: 'rt', offices: 2, assessed: 2, deviations: 1, charge: '56000', billed: 1,
+        potential: '9000.00', positive_deviation: '3', potential_offices: 1 },
+      { id: 'msk', offices: 1, assessed: 1, deviations: 1, charge: null, billed: 0,
+        potential: null, positive_deviation: '2', potential_offices: 0 },
+    ], offices: [],
+  } } : undefined)
+  await page.goto('/?resource=heat&period=2025-02')
+  const metric = page.locator('.metric').filter({ hasText: 'Потенциальная экономия' })
+  await expect(metric).toContainText(/9\s000 ₽/)
+  await expect(metric).toContainText('Оценка по прогнозу модели')
+  await expect(metric).toContainText('Расчёт в ₽ у 1 из 3 отделений')
+  await expect(metric).toContainText('Выше прогноза: 5 Гкал')
+})
+
 test('Карта раскрывает плотные группы, открывает совпадающие точки и сохраняет период', async ({ page }) => {
   await app(page, 'network_manager')
   await page.goto('/?period=2025-09&resource=electricity')
