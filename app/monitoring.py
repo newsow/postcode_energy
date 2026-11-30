@@ -134,14 +134,21 @@ def save_monitoring_cache(rows):
             ))
 
 
-def monitoring_rows(db, registry, resource, start, end):
+def monitoring_rows(db, registry, resource, start, end, *, network=False):
     scope = registry.cte("scoped_offices")
     cache = monitoring_cache.c
+    period = and_(cache.resource == resource, cache.period_start == start, cache.period_end == end)
+    if network:
+        # Sequentially read the selected month's cached rows. One index probe per
+        # office is much slower on a cold database even with a covering period.
+        cached_period = select(monitoring_cache).where(period).cte("cached_period").prefix_with("MATERIALIZED")
+        cache = cached_period.c
+        joined = scope.outerjoin(cached_period, and_(cache.office_id == scope.c.id, cache.revision == scope.c.revision))
+    else:
+        joined = scope.outerjoin(monitoring_cache, and_(period, cache.office_id == scope.c.id,
+                                                       cache.revision == scope.c.revision))
     stored = select(scope.c.id, scope.c.region_id, cache.revision,
-                    *(cache[field] for field in metric_fields)).select_from(scope).outerjoin(
-        monitoring_cache, and_(cache.office_id == scope.c.id, cache.resource == resource,
-                               cache.period_start == start, cache.period_end == end, cache.revision == scope.c.revision),
-    )
+                    *(cache[field] for field in metric_fields)).select_from(joined)
     cached = db.execute(stored).mappings().all()
     missing = sorted(row["id"] for row in cached if row["revision"] is None)
     if not missing:
@@ -183,7 +190,8 @@ def monitoring(resource: Id, start: date, end: date, db: Snapshot, user: Snapsho
         raise HTTPException(403, "Monitoring requires manager access")
     if not valid_period(start, end):
         raise HTTPException(422, "Invalid period")
-    rows, fresh = monitoring_rows(db, scoped_registry(resource, user, region_id), resource, start, end)
+    rows, fresh = monitoring_rows(db, scoped_registry(resource, user, region_id), resource, start, end,
+                                  network=user["role"] == "network_manager" and region_id is None)
     if fresh and background_tasks is not None:
         background_tasks.add_task(save_monitoring_cache, fresh)
     grouped = {}
