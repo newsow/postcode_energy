@@ -105,7 +105,12 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   const headers = new Headers(init.headers)
   if (init.body) headers.set('Content-Type', 'application/json')
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(apiBase + path, { ...init, headers })
+  let response: Response
+  try { response = await fetch(apiBase + path, { ...init, headers }) }
+  catch (error) {
+    if (init.body && error instanceof DOMException && error.name === 'TimeoutError') throw new ApiError(408)
+    throw error
+  }
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
     throw new ApiError(response.status, payload?.detail)
@@ -139,26 +144,49 @@ export async function listAll<T>(api: Api, path: string, signal: AbortSignal) {
   }
 }
 
-export function useApiQuery<T>(load: (signal: AbortSignal) => Promise<T>) {
+export function useApiQuery<T>(load: (signal: AbortSignal) => Promise<T>, timeoutMs?: number) {
   const [snapshot, setSnapshot] = useState<{ load: typeof load; data?: T; error?: unknown }>()
 
   useEffect(() => {
     const abort = new AbortController()
-    load(abort.signal).then(
+    const signal = timeoutMs ? AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)]) : abort.signal
+    load(signal).then(
       (data) => { if (!abort.signal.aborted) setSnapshot({ load, data }) },
       (error: unknown) => { if (!abort.signal.aborted) setSnapshot({ load, error }) },
     )
     return () => abort.abort()
-  }, [load])
+  }, [load, timeoutMs])
 
   return snapshot?.load === load ? snapshot : undefined
 }
 
 export function apiMessage(error: unknown) {
+  if (error instanceof DOMException && error.name === 'TimeoutError') return 'Сервер долго отвечает. Повторите запрос.'
   if (error instanceof ApiError) {
+    if (error.status === 408) return 'Сервер не подтвердил сохранение. Перед повторной отправкой откройте список и проверьте результат.'
+    if (error.detail === 'Reply or document required') return 'Напишите ответ по поручению или приложите отчёт.'
+    if (error.detail === 'Order requires a document') return 'Приложите акт или отчёт к ответу.'
+    if (error.detail === 'Report outside order scope') return 'Выберите документ из отделения или региона поручения.'
+    if (error.detail === 'Order already completed') return 'Поручение уже завершено.'
     if (error.status === 403) return 'У вашей учётной записи нет доступа к этому действию.'
     if (error.status === 404) return 'Запись не найдена или недоступна.'
     if (error.status === 409) return 'Такая запись уже существует.'
+    if (error.status === 422 && Array.isArray(error.detail)) {
+      const fields: Record<string, string> = { assignee_id: 'Получатель', title: 'Тема', instruction: 'Что сделать',
+        due_on: 'Срок исполнения', reply: 'Ответ по поручению', month: 'Отчётный месяц', resource: 'Ресурс' }
+      for (const issue of error.detail) {
+        const field = issue?.loc?.at(-1)
+        if (issue.type === 'extra_forbidden' && (field === 'report_ids' || field === 'requires_document')) {
+          return 'Эта версия сервера ещё не поддерживает отчёты в поручениях. Повторите отправку после обновления сервера.'
+        }
+        const label = fields[field]
+        if (issue?.loc?.at(-1) === 'report_ids' && issue.type === 'too_long') return 'За один раз можно приложить до 50 документов.'
+        if (!label) continue
+        if (issue.type === 'string_too_long' && issue.ctx?.max_length) return 'Сократите поле «' + label + '» до ' + issue.ctx.max_length + ' знаков.'
+        if (issue.type === 'missing' || issue.type === 'string_too_short') return 'Заполните поле «' + label + '».'
+        return 'Проверьте значение в поле «' + label + '».'
+      }
+    }
     if (error.status === 422) return 'Проверьте заполненные поля.'
     if (error.status === 401) return 'Войдите снова.'
   }
@@ -186,7 +214,6 @@ export interface FieldDefinition extends NamedRecord { kind: 'text' | 'number' |
 export type FieldValues = Record<string, string | number>
 export interface EmployeeProfile {
   full_name: string | null
-  job_title: string | null
   email: string | null
   phone: string | null
 }
@@ -194,6 +221,7 @@ export interface Employee extends EmployeeProfile { id: string; login: string; r
 export interface Account extends Employee { region_id: string | null; office_id: string | null }
 export const workKinds = { inspection: 'Осмотр отделения', meter_check: 'Проверка счётчика', maintenance: 'Обслуживание оборудования' } as const
 export interface WorkTask {
+  order_id?: string | null
   id: string
   kind: keyof typeof workKinds
   title: string

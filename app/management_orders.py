@@ -3,14 +3,16 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.auth import Db, User
 from app.records import add, change, get_row
 from app.registry import Limit, Offset
+from app.reports import ReportInfo, info_query, scoped as scoped_reports
 from app.schemas import Id, Input, Name, Reason
-from app.tables import management_orders as orders, offices, regions, users
+from app.tables import management_orders as orders, offices, order_reports, regions, reports, users
 
 router = APIRouter(tags=["management orders"])
 Status = Literal["assigned", "in_progress", "completed"]
@@ -31,16 +33,20 @@ class OrderNew(Input):
     instruction: Reason
     due_on: date
     parent_id: Id | None = None
+    requires_document: bool = False
 
 
 class OrderAction(Input):
     action: Literal["start", "complete", "remind"]
     reply: Reason | None = None
+    report_ids: list[Id] = Field(default_factory=list, max_length=50)
 
     @model_validator(mode="after")
     def check_reply(self):
-        if (self.action == "complete") != (self.reply is not None):
+        if self.action != "complete" and self.reply is not None:
             raise ValueError("Provide a reply when completing the order")
+        if self.report_ids and self.action != "complete":
+            raise ValueError("Attach reports when completing the order")
         return self
 
 
@@ -146,6 +152,21 @@ def get_order(order_id: Id, db: Db, user: User) -> Order:
     return find(db, user, order_id)
 
 
+def documents_query(order, user):
+    query = scoped_reports(info_query(), user).where(offices.c.region_id == order["region_id"])
+    if order["office_id"]:
+        query = query.where(offices.c.id == order["office_id"])
+    return query
+
+
+@router.get("/management-orders/{order_id}/documents")
+def documents(order_id: Id, db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[ReportInfo]:
+    order = find(db, user, order_id)
+    query = documents_query(order, user).join(order_reports, order_reports.c.report_id == reports.c.id)
+    return db.execute(query.where(order_reports.c.order_id == order_id)
+                      .order_by(reports.c.created_at.desc(), reports.c.id).limit(limit).offset(offset)).mappings().all()
+
+
 @router.post("/management-orders", status_code=201)
 def create_order(body: OrderNew, db: Db, user: User) -> Order:
     target = get_row(db, recipients(user).where(users.c.id == body.assignee_id).with_for_update(of=users))
@@ -173,5 +194,20 @@ def act(order_id: Id, body: OrderAction, db: Db, user: User) -> Order:
         values = {"status": "in_progress"} if body.action == "start" else {
             "status": "completed", "reply": body.reply, "completed_at": datetime.now(UTC),
         }
+    if body.action == "complete":
+        ids = set(body.report_ids)
+        if ids:
+            candidates = documents_query(order, user).with_only_columns(reports.c.id).where(reports.c.id.in_(ids))
+            if set(db.scalars(candidates)) != ids:
+                raise HTTPException(422, "Report outside order scope")
+            db.execute(insert(order_reports).values([{"order_id": order_id, "report_id": key} for key in ids])
+                       .on_conflict_do_nothing())
+        if (order["requires_document"] or not body.reply) and not db.scalar(
+            documents_query(order, user).join(order_reports, order_reports.c.report_id == reports.c.id)
+            .where(order_reports.c.order_id == order_id).with_only_columns(reports.c.id).limit(1)
+        ):
+            raise HTTPException(422, "Order requires a document" if order["requires_document"] else "Reply or document required")
+        if not body.reply:
+            values["reply"] = "Результат приведён в приложенных документах."
     change(db, orders, order_id, values)
     return find(db, user, order_id)

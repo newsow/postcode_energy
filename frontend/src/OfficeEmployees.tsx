@@ -13,7 +13,7 @@ export function OfficeEmployees({ api, officeId }: { api: Api; officeId: string 
       : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
       : !employees.length ? <p className="panel-foot">За отделением пока никто не закреплён.</p>
       : <><ul className="office-employees">{page.rows.map(person => <li key={person.id}>
-        <div><strong>{person.full_name ?? person.login}</strong><small>{person.job_title ?? accountRoles[person.role]}</small></div>
+        <div><strong>{person.full_name ?? person.login}</strong><small>{accountRoles[person.role]}</small></div>
         <div>{person.email && <a href={'mailto:' + person.email}>{person.email}</a>}
           {person.phone && <a href={'tel:' + person.phone.replace(/[^+\d]/g, '')}>{person.phone}</a>}
           {!person.email && !person.phone && <small>Контакты не указаны</small>}</div>

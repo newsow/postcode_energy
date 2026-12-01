@@ -30,7 +30,10 @@ for (const [role, path] of [['admin', '/settings'], ['regional_manager', '/offic
   test('Поиск по адресу и типу в реестре ' + role, async ({ page }) => {
     await app(page, role)
     await page.goto(path)
-    if (role === 'admin') await page.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('rt')
+    if (role === 'admin') {
+      await page.getByRole('combobox', { name: 'Регион', exact: true }).fill('татар')
+      await page.getByRole('option', { name: 'Татарстан республика' }).click()
+    }
     else await expect(page.getByRole('combobox', { name: 'Регион', exact: true })).toHaveCount(0)
     await page.getByLabel('Тип отделения').selectOption('village')
     await page.getByLabel('Поиск отделения').fill('420201')
@@ -123,7 +126,7 @@ test('Сотруднику можно назначить отделение в �
 })
 
 test('Администратор заполняет карточку сотрудника, руководитель видит рабочие контакты в паспорте', async ({ page }) => {
-  let profile: EmployeeProfile = { full_name: null, email: null, phone: null, job_title: null }
+  let profile: EmployeeProfile = { full_name: null, email: null, phone: null }
   const context = (path: string, _url: URL, method: string, body: unknown) => {
     if (path === '/accounts/u/profile' && method === 'PATCH') {
       profile = { ...profile, ...(body as typeof profile) }
@@ -140,7 +143,7 @@ test('Администратор заполняет карточку сотру�
   await dialog.getByLabel('ФИО').fill('Иванова Анна')
   await dialog.getByLabel('Рабочая почта').fill('ivanova@example.org')
   await dialog.getByLabel('Рабочий телефон').fill('+7 495 000-00-01')
-  await dialog.getByLabel('Должность').fill('Начальник смены')
+  await expect(dialog.getByLabel('Должность')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   await page.getByLabel('Поиск пользователей').fill('Иванова')
   await expect(page.getByRole('button', { name: 'Иванова Анна' })).toBeVisible()
@@ -148,7 +151,7 @@ test('Администратор заполняет карточку сотру�
   await app(manager, 'office_manager', context, 'office-1')
   await manager.goto('/offices/office-1?tab=passport')
   await expect(manager.getByRole('heading', { name: 'Сотрудники отделения' })).toBeVisible()
-  await expect(manager.getByText('Начальник смены')).toBeVisible()
+  await expect(manager.locator('.office-employees').getByText('Сотрудник отделения', { exact: true })).toBeVisible()
   await expect(manager.getByRole('link', { name: 'ivanova@example.org' })).toHaveAttribute('href', 'mailto:ivanova@example.org')
   await expect(manager.getByRole('link', { name: '+7 495 000-00-01' })).toHaveAttribute('href', 'tel:+74950000001')
 })

@@ -86,7 +86,8 @@ test('Сравнение на телефоне находит отделение
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const first = page.getByRole('group', { name: 'Первое отделение' })
   await first.getByRole('button', { name: 'Изменить' }).click()
-  await first.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('msk')
+  await first.getByRole('combobox', { name: 'Регион', exact: true }).fill('моск')
+  await first.getByRole('option', { name: 'Москва' }).click()
   await expect(first.getByRole('button', { name: /Казань/ })).toHaveCount(0)
   await expect(page.getByRole('figure')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'По месяцам' })).toHaveCount(0)
@@ -196,4 +197,51 @@ test('Руководитель региона видит собственную 
     await expect(field).toHaveValue('rt')
     await expect(field.locator('option[value="msk"]')).toHaveCount(0)
   }
+})
+
+test('В низком окне карта делит экран со списком, разворачивается и сохраняет выбор периода', async ({ page }) => {
+  await page.setViewportSize({ width: 1260, height: 580 })
+  await app(page, 'network_manager', path => path === '/monitoring' ? { json: {
+    regions: [{ id: 'rt', offices: 202, assessed: 2, deviations: 1, billed: 0, charge: null, potential: '9000' }],
+    offices: [],
+  } } : undefined)
+  await page.goto('/?resource=water&period=2025-02')
+  const map = page.getByLabel('Регионы России', { exact: true })
+  await expect(map.locator('.geo-region').first()).toBeAttached()
+  const bounds = (await map.boundingBox())!
+  expect(bounds.height).toBeGreaterThan(330)
+  const list = page.locator('.region-ranking')
+  const listWidth = (await list.boundingBox())!.width
+  expect(listWidth).toBeLessThanOrEqual(435)
+  expect(bounds.width).toBeGreaterThan(listWidth * 1.8)
+  await page.getByRole('button', { name: 'Развернуть карту' }).click()
+  await expect(page.locator('.map-panel:fullscreen')).toBeVisible()
+  await page.getByRole('button', { name: 'Свернуть карту' }).click()
+  await expect(page.locator('.map-panel:fullscreen')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Развернуть карту' })).toBeVisible()
+  const search = list.getByRole('searchbox', { name: 'Найти регион' })
+  await search.fill('неизвестный регион')
+  await expect(list.getByRole('status')).toHaveText('Регион не найден.')
+  await search.fill('моск')
+  const row = list.getByRole('link', { name: /Москва/ })
+  await expect(row).toContainText('Нет оценки')
+  await row.focus()
+  await expect(map.locator('.geo-highlighted')).toHaveCount(1)
+  await row.press('Enter')
+  await expect(page).toHaveURL(url => url.pathname === '/regions/msk' && url.searchParams.get('resource') === 'water' && url.searchParams.get('period') === '2025-02')
+})
+
+test('Один контур с двумя записями реестра позволяет выбрать нужный регион', async ({ page }) => {
+  await app(page, 'network_manager', path => path === '/regions' ? { json: [
+    { id: 'rt', name: 'Татарстан республика' }, { id: 'rt-2', name: 'Республика Татарстан' },
+  ] } : undefined)
+  await page.goto('/?resource=electricity&period=2025-09')
+  await page.locator('.live-ranking a').first().focus()
+  const shape = page.locator('.geo-highlighted')
+  await expect(shape).toHaveCount(1)
+  await shape.dispatchEvent('click')
+  const dialog = page.getByRole('dialog', { name: 'Регион в реестре' })
+  await expect(dialog.getByRole('link')).toHaveCount(2)
+  await dialog.getByRole('link', { name: 'Республика Татарстан' }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/regions/rt-2' && url.searchParams.get('period') === '2025-09')
 })

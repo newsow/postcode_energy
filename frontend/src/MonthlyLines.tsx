@@ -64,7 +64,7 @@ export function MonthlyLines({ months, series, unit, title }: {
     <div className="chart-readout" aria-live="polite"><strong>{monthLabel(months[selected])}</strong>
       {series.map((s, i) => {
         const point = s.points[selected]
-        return <span key={i}>{s.name} <b>{point.value == null ? point.label ?? 'Нет данных' : quantity(point.value) + ' ' + unit}</b></span>
+        return <span key={i} data-series={i}><b>{s.name}</b> <span className={point.value == null ? undefined : 'series-value'}>{point.value == null ? point.label ?? 'Нет данных' : quantity(point.value) + ' ' + unit}</span></span>
       })}
     </div>
   </figure>

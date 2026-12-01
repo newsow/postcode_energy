@@ -141,8 +141,15 @@ def scoped(query, user):
 
 @router.get("/reports", response_model=list[ReportInfo])
 def archive(db: Db, user: User, kind: Kind | None = None, q: Annotated[str, Query(max_length=200)] = "",
+            office_id: Id | None = None, region_id: Id | None = None, work_task_id: Id | None = None,
             limit: Limit = 20, offset: Offset = 0):
     query = scoped(info_query(), user)
+    if office_id:
+        query = query.where(offices.c.id == office_id)
+    if region_id:
+        query = query.where(offices.c.region_id == region_id)
+    if work_task_id:
+        query = query.where(reports.c.kind == "work", reports.c.payload["data"]["task_id"].astext == work_task_id)
     if kind:
         query = query.where(reports.c.kind == kind)
     if term := q.strip():

@@ -9,12 +9,13 @@ from pydantic import AwareDatetime, Field, StringConstraints, field_validator
 from sqlalchemy import and_, delete, select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.management_orders import find as find_order
 from app.reports import WorkDetails, store_work
 from app.auth import Admin, Db, User, hasher, office_scope
 from app.records import add, change, get_row, office_row
 from app.registry import Limit, Offset
 from app.schemas import Id, Input, Name, Named, Reason, Role
-from app.tables import maintenance_tasks, office_field_values, office_fields, offices, sessions, users
+from app.tables import maintenance_tasks, office_field_values, office_fields, offices, order_reports, sessions, users
 
 router = APIRouter(tags=["workspaces"])
 
@@ -168,6 +169,7 @@ def set_field_values(office_id: Id, body: dict[Id, str | int | float], db: Db, u
 
 
 class TaskInput(Input):
+    order_id: Id | None = None
     office_id: Id
     assignee_id: Id
     kind: Literal["inspection", "meter_check", "maintenance"]
@@ -230,7 +232,7 @@ def available_operators(office_id: Id, db: Db, user: User) -> list[Assignee]:
 
 
 task_query = select(
-    maintenance_tasks.c.id, maintenance_tasks.c.office_id, maintenance_tasks.c.assignee_id,
+    maintenance_tasks.c.id, maintenance_tasks.c.office_id, maintenance_tasks.c.assignee_id, maintenance_tasks.c.order_id,
     maintenance_tasks.c.kind, maintenance_tasks.c.title, maintenance_tasks.c.reason,
     maintenance_tasks.c.instructions, maintenance_tasks.c.due_at, maintenance_tasks.c.status,
     maintenance_tasks.c.result, offices.c.name.label("office_name"), offices.c.address, offices.c.timezone,
@@ -241,7 +243,7 @@ task_query = select(
 
 
 @router.get("/work-tasks")
-def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[WorkTask]:
+def list_tasks(db: Db, user: User, order_id: Id | None = None, limit: Limit = 50, offset: Offset = 0) -> list[WorkTask]:
     """List work in the manager's scope or work assigned to the current user."""
     if user["role"] in {"engineer", "operator"}:
         query = task_query.where(maintenance_tasks.c.assignee_id == user["id"])
@@ -250,6 +252,8 @@ def list_tasks(db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> lis
     else:
         manager_only(user)
         query = office_scope(task_query, user)
+    if order_id:
+        query = query.where(maintenance_tasks.c.order_id == order_id)
     return db.execute(query.order_by(maintenance_tasks.c.due_at, maintenance_tasks.c.id)
                       .limit(limit).offset(offset)).mappings().all()
 
@@ -259,6 +263,12 @@ def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
     """Assign an engineer or a meter check to an operator of the same office."""
     manager_only(user)
     office = office_row(db, user, body.office_id, active=True)
+    if body.order_id:
+        order = find_order(db, user, body.order_id, lock=True)
+        if not order["can_reply"]:
+            raise HTTPException(403, "Only the assigned manager can assign linked work")
+        if order["region_id"] != office["region_id"] or (order["office_id"] and order["office_id"] != office["id"]):
+            raise HTTPException(422, "Office outside order scope")
     engineer = db.execute(engineers_query(office).where(users.c.id == body.assignee_id).with_for_update()).first()
     if engineer is None:
         if body.kind != "meter_check":
@@ -286,4 +296,7 @@ def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> CompletedT
         raise HTTPException(409, "This work has already been completed")
     change(db, maintenance_tasks, task_id, {"result": body.result, "status": "completed"})
     document = store_work(db, task, user, body.result, body.details)
+    if task["order_id"]:
+        db.execute(insert(order_reports).values(order_id=task["order_id"], report_id=document["id"])
+                   .on_conflict_do_nothing())
     return get_row(db, task_query.where(maintenance_tasks.c.id == task_id)) | {"report_id": document["id"]}

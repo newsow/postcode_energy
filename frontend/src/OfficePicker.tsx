@@ -1,3 +1,4 @@
+import { RegionField } from './RegionField'
 import type { ReactNode } from 'react'
 import { useCallback, useState } from 'react'
 import { matchesWords } from './list-search'
@@ -39,9 +40,9 @@ export function OfficePicker({ api, label, regions, lockedRegion, office, change
   return <fieldset className="office-picker"><legend>{label}</legend>
     {office ? <div className="picked-office"><div><strong>{office.name}</strong><small>{office.address}</small></div>
       <button type="button" className="button" onClick={() => { setRegion(office.region_id); change(null) }}>Изменить</button></div> : <>
-      <label className="field-control">Регион<select value={region} disabled={!!lockedRegion} onChange={e => setRegion(e.target.value)}>
-        <option value="">Выберите регион</option>{regions.filter(row => !lockedRegion || lockedRegion === row.id).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></label>
+      {lockedRegion ? <label className="field-control">Регион<select value={region} disabled>
+        {regions.filter(row => row.id === region).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select></label> : <RegionField regions={regions} value={region} change={setRegion} />}
       {region && <RegionResults key={region} api={api} region={region} choose={change} />}
     </>}
   </fieldset>
@@ -53,9 +54,7 @@ export function OfficeFilters({ regions, types, region, type, search, setRegion,
 }) {
   return <div className="directory-filters office-filters">
     <label className="field-control">Поиск отделения<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Название, адрес или индекс" /></label>
-    {!locked && <label className="field-control">Регион<select value={region} onChange={e => setRegion(e.target.value)}>
-      <option value="">Все регионы</option>{regions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-    </select></label>}
+    {!locked && <RegionField regions={regions} value={region} change={setRegion} all />}
     <label className="field-control">Тип отделения<select value={type} onChange={e => setType(e.target.value)}>
       <option value="">Все типы</option>{types.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label>

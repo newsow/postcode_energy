@@ -31,11 +31,10 @@ function AdminForm({ title, onClose, onSave, children, disabled = false, submit 
 const post = (api: Api, path: string, payload: Record<string, unknown>, method = 'POST') =>
   api(path, { method, body: JSON.stringify(payload) })
 
-const contactFields = ['full_name', 'job_title', 'email', 'phone'] as const
+const contactFields = ['full_name', 'email', 'phone'] as const
 function ContactFields({ profile }: { profile?: EmployeeProfile }) {
   return <fieldset className="employee-fields"><legend>Данные сотрудника</legend>
     <label>ФИО<input name="full_name" maxLength={200} defaultValue={profile?.full_name ?? ''} /></label>
-    <label>Должность<input name="job_title" maxLength={200} defaultValue={profile?.job_title ?? ''} /></label>
     <label>Рабочая почта<input type="email" name="email" maxLength={254} defaultValue={profile?.email ?? ''} /></label>
     <label>Рабочий телефон<input type="tel" name="phone" maxLength={32} placeholder="+7 495 123-45-67" defaultValue={profile?.phone ?? ''} /></label>
   </fieldset>
@@ -79,7 +78,7 @@ export function AdminAccounts({ api }: { api: Api }) {
       (office?.region_id || account.region_id) && 'region/' + (office?.region_id || account.region_id),
       !account.office_id && !account.region_id && 'system']
     return (!roleFilter || roleFilter === account.role) && (!scopeFilter || scopes.includes(scopeFilter))
-      && matchesWords(needle, account.login, account.full_name, account.job_title, account.email, account.phone, accountRoles[account.role], office?.name, office?.postal_code, office?.address, regionNames.get(office?.region_id ?? account.region_id ?? ''))
+      && matchesWords(needle, account.login, account.full_name, account.email, account.phone, accountRoles[account.role], office?.name, office?.postal_code, office?.address, regionNames.get(office?.region_id ?? account.region_id ?? ''))
   })
   const page = usePages(visible, [loginFilter, roleFilter, scopeFilter])
   const officeRole = role === 'operator' || role === 'office_manager'
@@ -112,8 +111,7 @@ export function AdminAccounts({ api }: { api: Api }) {
       {!result ? <p className="panel-foot" role="status">Загружаем пользователей…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
         : !visible.length ? <p className="panel-foot" role="status">Пользователи не найдены</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
           <tbody>{page.rows.map((account) => <tr key={account.id}><td><button className="calendar-task-link" onClick={() => setProfile(account)}>{account.full_name ?? account.login}</button>
-              {account.full_name && <small className="table-address">{account.login}</small>}</td><td>{accountRoles[account.role]}
-              {account.job_title && <small className="table-address">{account.job_title}</small>}</td>
+              {account.full_name && <small className="table-address">{account.login}</small>}</td><td>{accountRoles[account.role]}</td>
             <td>{scopedOffice.get(account.office_id ?? '')?.name ?? regionNames.get(account.region_id ?? '') ?? (account.office_id || account.region_id ? 'Нет записи в реестре' : 'Вся система')}</td><td><button className="button" onClick={() => { setSelectedOffice(scopedOffice.get(account.office_id ?? '') ?? null); setRole(account.role); setEditing(account) }}>Изменить доступ</button></td></tr>)}</tbody></table></div>}
       {page.controls}
     </section>
@@ -284,11 +282,11 @@ export function AdminCatalog({ api }: { api: Api }) {
   }
 
   return <>
-    <Breadcrumbs items={[
+    {(open || active !== '/offices') && <Breadcrumbs items={[
       { label: 'Доступы', to: '/access' },
-      { label: 'Карточки отделений', action: open || active !== '/offices' ? () => { setOpen(null); setActive('/offices') } : undefined },
+      { label: 'Карточки отделений', action: () => { setOpen(null); setActive('/offices') } },
       ...(open ? [{ label: open.name }] : active !== '/offices' ? [{ label: title }] : []),
-    ]} />
+    ]} />}
     <PageTitle title="Карточки отделений" />
     <div className="section-tabs" aria-label="Настройка карточек">{sections.map((row) => <button key={row.path} aria-pressed={active === row.path}
       onClick={() => { setOpen(null); setActive(row.path) }}>{row.title}</button>)}</div>

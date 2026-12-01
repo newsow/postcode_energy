@@ -41,6 +41,7 @@ export async function app(page: Page, role: Session['role'], override?: Override
     const custom = override?.(path, url, request.method(), request.postDataJSON())
     if (custom) return route.fulfill(custom)
     let rows: unknown[]
+    if (path === '/reports' || path === '/work-tasks' || path === '/management-orders' || path.endsWith('/documents')) return route.fulfill({ json: [] })
     if (path.endsWith('/employees')) return route.fulfill({ json: [] })
     if (path === '/office-directory') return route.fulfill({ json: offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id')) })
     if (path === '/offices') rows = offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id'))
@@ -66,7 +67,11 @@ export async function app(page: Page, role: Session['role'], override?: Override
 export async function chooseOffice(page: Page, label: string, region: string, query: string, name: string) {
   const picker = page.getByRole('group', { name: label, exact: true })
   const regionField = picker.getByRole('combobox', { name: 'Регион', exact: true })
-  if (await regionField.isEnabled()) await regionField.selectOption(region)
+  if (await regionField.isEnabled()) {
+    const name = regions.find(row => row.id === region)!.name
+    await regionField.fill(name)
+    await picker.getByRole('option', { name, exact: true }).click()
+  }
   await picker.getByLabel('Поиск отделения').fill(query)
   await picker.getByRole('button', { name: new RegExp('^' + name + '\\s') }).click()
   await expect(picker.getByText(name, { exact: true })).toBeVisible()
