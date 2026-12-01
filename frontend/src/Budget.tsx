@@ -1,3 +1,4 @@
+import { matchesWords, usePages } from './list-search'
 import { useCallback, useState } from 'react'
 import type { Api, NamedRecord, OfficeRecord, Session } from './backend'
 import { ApiError, apiMessage, listAll, localMonthBounds, monthLabel, officeUrl, previousMonth, useApiQuery } from './backend'
@@ -66,6 +67,7 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
   const filters = useAnalysisFilters(api, session.office_id ?? undefined)
   const { month, resource, pending } = filters
   const [retry, setRetry] = useState(0)
+  const [search, setSearch] = useState('')
   const load = useCallback(async (signal: AbortSignal) => {
     void retry
     if (pending) return null
@@ -78,7 +80,7 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
   const names = useApiQuery(useCallback(async (signal: AbortSignal): Promise<NamedRecord[]> => {
     if (session.office_id) return [await api<OfficeRecord>(officeUrl(session.office_id), { signal })]
     if (network) return listAll<NamedRecord>(api, '/regions', signal)
-    return listAll<OfficeRecord>(api, '/offices?' + new URLSearchParams({ region_id: session.region_id! }), signal)
+    return api<NamedRecord[]>('/office-directory?' + new URLSearchParams({ region_id: session.region_id! }), { signal })
   }, [api, session, network]))
   const rows = response?.data?.results.map(r => r.status === 'fulfilled' ? r.value : null) ?? []
   const now = rows.at(-1)
@@ -93,6 +95,10 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
   const ranked = [...regions].sort((a, b) => share(b) - share(a))
   const showRegionChart = network && !anyCharges && !hasPotential && ranked.some(r => r.assessed > 0)
   const issues = now?.monitoring?.offices.filter(needsReview) ?? []
+  const regionPage = usePages((showRegionChart ? ranked : regions).filter(r => matchesWords(search, labels.get(r.id))), [search, month, resource], 6)
+  const officePage = usePages(issues.filter(r => matchesWords(search, labels.get(r.id))), [search, month, resource], 6)
+  const searchField = <input type="search" className="budget-search" aria-label={network ? 'Поиск региона' : 'Поиск отделения'} placeholder={network ? 'Найти регион' : 'Найти отделение'}
+    value={search} onChange={e => setSearch(e.target.value)} />
   return <>
     <PageTitle title={office ? 'Бюджет отделения' : network ? 'Бюджет сети' : 'Бюджет региона'} context={office ? names?.data?.[0]?.name : undefined}>
       <AnalysisFilters filters={filters} />
@@ -104,39 +110,39 @@ export function BudgetView({ api, session }: { api: Api; session: Session }) {
         { label: 'Известные начисления', tone: now?.charge != null ? 'info' : undefined, value: now?.charge == null ? 'Нет данных' : rubles(now.charge),
           hint: now && (!office || now.charge != null) ? `Полный расчёт: ${now.billed} из ${now.total}` : undefined },
         { label: 'Потенциальная экономия', tone: (now?.potential ?? 0) > 0 ? 'positive' : undefined,
-          value: rubles(now?.potential ?? null), hint: 'Оценка по прогнозу модели за выбранный месяц',
+          value: rubles(now?.potential ?? null), hint: 'На сколько может снизиться платёж, если расход вернётся к прогнозу за месяц.',
           note: now?.potential != null && <dd className="metric-hint">Расчёт в ₽ у {count(now.potentialOffices)} из {count(now.total)} отделений</dd> },
         office ? { label: 'Тип оплаты', value: ({ fixed: 'Фиксированная', metered: 'По счётчику', mixed: 'Смешанная' }[now?.payment ?? ''] ?? 'Нет данных') }
           : { label: 'Отделения с отклонениями', tone: now?.deviations ? 'warning' : undefined, value: now?.deviations == null ? 'Нет оценки' : count(now.deviations), hint: now ? `Оценено: ${now.assessed} из ${now.total}` : undefined },
       ]} />
       {!anyCharges && !failed.length && <p className="budget-data-note">За {monthLabel(months[0])} — {monthLabel(month)} в отчётах нет сумм начислений по выбранному ресурсу.</p>}
       <div className="budget-history" data-single={!anyCharges && !showRegionChart}>
-        {showRegionChart && <section className="panel"><PanelHeading title="Доля отделений с отклонениями" subtitle={'Среди оценённых отделений, ' + monthLabel(month)} />
-          <ol className="budget-region-bars">{ranked.map(r => <li key={r.id}>
+        {showRegionChart && <section className="panel"><PanelHeading title="Доля отделений с отклонениями" subtitle={'Среди оценённых отделений, ' + monthLabel(month)} end={searchField} />
+          <ol className="budget-region-bars">{regionPage.rows.map(r => <li key={r.id}>
             <AppLink to={'/regions/' + encodeURIComponent(r.id)} query={{ ...query, ...(r.deviations ? { status: 'review' } : {}) }}>
               <span>{labels.get(r.id) ?? 'Открыть регион'}</span>
               <span className="region-bar-track" aria-hidden="true"><i style={{ width: (100 * Math.max(0, share(r))) + '%' }} /></span>
               <span>{r.assessed ? `${r.deviations} из ${r.assessed}` : 'Нет оценки'}</span>
             </AppLink>
-          </li>)}</ol></section>}
+          </li>)}</ol>{regionPage.controls}{!regionPage.rows.length && <p className="panel-foot">Регион не найден.</p>}</section>}
         {anyCharges && <HistoryChart title="Начисления по месяцам" unit="₽" months={months} values={rows.map(r => r?.charge ?? null)}
           notes={rows.map(r => r ? `Полный расчёт: ${r.billed} из ${r.total}` : '')}
-          empty="За эти три месяца нет сумм начислений. Для денежной оценки нужны данные об оплате по договору." />}
+          empty="За эти три месяца нет данных о начислениях." />}
         {office ? <HistoryChart title="Расход и ожидание" months={months} values={rows.map(r => r?.actual ?? null)} expected={rows.map(r => r?.expected ?? null)}
           unit={resources[resource].unit} empty="За выбранные месяцы нет расхода и прогноза." /> :
           <HistoryChart title="Отделения с отклонениями" months={months} values={rows.map(r => r?.deviations ?? null)} unit="отделений"
             notes={rows.map(r => r ? `Оценено: ${r.assessed} из ${r.total}` : '')} empty="За выбранные месяцы нет оценённых отделений." />}
       </div>
       {office ? <section className="panel"><PanelHeading title="Проверка расхода" end={<AppLink className="button button-primary" to={officeUrl(session.office_id!)} query={query}>Открыть аналитику отделения</AppLink>} />
-        <p className="panel-foot">{now?.payment === 'fixed' ? 'При фиксированном платеже снижение расхода само по себе не уменьшает начисление. Проверьте условия договора.' : 'В карточке доступны основания оценки и назначение инженера.'}</p></section> :
-        !showRegionChart && <section className="panel"><PanelHeading title={network ? 'Регионы за выбранный месяц' : 'Отделения для проверки'} />
+        <p className="panel-foot">{now?.payment === 'fixed' ? 'При фиксированном платеже сумма зависит от условий договора.' : 'В карточке можно посмотреть показания и назначить проверку.'}</p></section> :
+        !showRegionChart && <section className="panel"><PanelHeading title={network ? 'Регионы за выбранный месяц' : 'Отделения для проверки'} end={searchField} />
           {!now ? <p className="panel-foot">Сводка за месяц недоступна.</p> : !names ? <p className="panel-foot" role="status">Загружаем названия…</p> : network ?
-            regions.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Регион</th><th>Оценено</th><th>С отклонениями</th><th>Начисления, ₽</th><th>Потенциал, ₽</th></tr></thead>
-              <tbody>{regions.map(r => <tr key={r.id}><td><AppLink to={'/regions/' + encodeURIComponent(r.id)} query={{ ...query, ...(r.deviations ? { status: 'review' } : {}) }}>{labels.get(r.id) ?? 'Открыть регион'}</AppLink></td>
-                <td>{r.assessed} из {r.offices}</td><td>{r.assessed ? r.deviations : 'Нет оценки'}</td><td>{r.charge == null ? 'Нет данных' : quantity(Number(r.charge))}</td><td>{r.potential == null ? 'Нет оценки' : quantity(Number(r.potential))}</td></tr>)}</tbody></table></div> : <p className="panel-foot">Нет регионов за этот период.</p> :
-            issues.length ? <ul className="budget-issues">{issues.map(r => <li key={r.id}><AppLink to={officeUrl(r.id)} query={query}>{labels.get(r.id) ?? 'Открыть отделение'}</AppLink>
-              <span>{r.peer_status === 'persistently_above_peers' ? 'Выше аналогов' : 'Отклонение от ожидания'}</span></li>)}</ul> :
-              <p className="panel-foot">{now.assessed ? 'Среди оценённых отделений отклонений нет.' : 'За месяц нет оценённых отделений.'} <AppLink to="/my-region" query={query}>Открыть регион</AppLink></p>}
+            regionPage.rows.length ? <><div className="table-scroll"><table className="data-table"><thead><tr><th>Регион</th><th>Оценено</th><th>С отклонениями</th><th>Начисления, ₽</th><th>Потенциал, ₽</th></tr></thead>
+              <tbody>{regionPage.rows.map(r => <tr key={r.id}><td><AppLink to={'/regions/' + encodeURIComponent(r.id)} query={{ ...query, ...(r.deviations ? { status: 'review' } : {}) }}>{labels.get(r.id) ?? 'Открыть регион'}</AppLink></td>
+                <td>{r.assessed} из {r.offices}</td><td>{r.assessed ? r.deviations : 'Нет оценки'}</td><td>{r.charge == null ? 'Нет данных' : quantity(Number(r.charge))}</td><td>{r.potential == null ? 'Нет оценки' : quantity(Number(r.potential))}</td></tr>)}</tbody></table></div>{regionPage.controls}</> : <p className="panel-foot">{search ? 'Регион не найден.' : 'Нет регионов за этот период.'}</p> :
+            officePage.rows.length ? <><ul className="budget-issues">{officePage.rows.map(r => <li key={r.id}><AppLink to={officeUrl(r.id)} query={query}>{labels.get(r.id) ?? 'Открыть отделение'}</AppLink>
+              <span>{r.peer_status === 'persistently_above_peers' ? 'Выше аналогов' : 'Отклонение от ожидания'}</span></li>)}</ul>{officePage.controls}</> :
+              <p className="panel-foot">{search ? 'Отделение не найдено.' : now.assessed ? 'Среди оценённых отделений отклонений нет.' : 'За месяц нет оценённых отделений.'} <AppLink to="/my-region" query={query}>Открыть регион</AppLink></p>}
         </section>}
     </>}
   </>

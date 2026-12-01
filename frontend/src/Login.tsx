@@ -25,11 +25,11 @@ export function Login({ onLogin, expired }: { onLogin: (session: Session) => voi
     <form className="panel login-form form" onSubmit={submit}>
       <div className="brand"><img src="/mark.svg" alt="" width="32" height="32" />Почта.Энерго</div>
       <h1>Вход в систему</h1>
-      {expired && <p role="status">Срок действия сеанса истёк. Войдите снова.</p>}
+      {expired && <p role="status">Сеанс завершён. Войдите снова.</p>}
       <label>Логин<input name="login" autoComplete="username" maxLength={80} required /></label>
       <label>Пароль<input name="password" type="password" autoComplete="current-password" maxLength={256} required /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="button button-primary" disabled={busy}>{busy ? 'Выполняется вход…' : 'Войти'}</button>
+      <button className="button button-primary" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
     </form>
   </main>
 }

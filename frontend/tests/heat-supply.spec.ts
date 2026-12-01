@@ -131,7 +131,7 @@ test('Администратор видит строку ошибки и кон�
   await upload.click()
   await expect(page.getByRole('alert')).toContainText('Конфликт')
   await upload.click()
-  await expect(page.getByText(/Данные приняты/)).toContainText('persisted-id')
+  await expect(page.getByText(/Документ принят/)).toContainText('persisted-id')
   expect(uploaded).toEqual(statement)
   expect(requests).toContain('/contracts?office_resource_id=office-heat&limit=200&offset=0')
 })
@@ -167,7 +167,7 @@ test('Сотрудник загружает оба шаблона CSV для з�
     }
     await expect(page.getByRole('heading', { name: 'Предпросмотр' })).toBeVisible()
     await upload.click()
-    await expect(page.getByText(/Данные приняты/)).toContainText('persisted-id')
+    await expect(page.getByText(/Документ принят/)).toContainText('persisted-id')
   }
   expect(uploaded['temperature-schedules']).toMatchObject({ tolerance_c: '3', points: [
     { outdoor_temperature_c: '-20', expected_supply_temperature_c: '83' },

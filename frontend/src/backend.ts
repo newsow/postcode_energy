@@ -110,6 +110,7 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
     const payload = await response.json().catch(() => null)
     throw new ApiError(response.status, payload?.detail)
   }
+  if (response.headers.get('Content-Type')?.startsWith('application/pdf')) return response.blob() as Promise<T>
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 

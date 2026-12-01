@@ -47,19 +47,28 @@ for (const [role, path] of [['admin', '/settings'], ['regional_manager', '/offic
 
 test('Инженер сохраняет исход и следующее действие, старый текстовый отчёт читается', async ({ page }) => {
   let saved = ''
+  let details: unknown
   const task = { id: '1', kind: 'inspection', title: 'Проверить прибор', timezone: 'Europe/Moscow', due_at: '2026-11-28T10:00:00Z',
     office_name: 'Казань 1', address: 'ул. Мира, 1', reason: 'Нет показаний', instructions: 'Осмотреть прибор' }
   await app(page, 'engineer', (path, _, method, body) => {
     if (path === '/work-tasks') return { json: [{ ...task, result: saved || null }, { ...task, id: '2', title: 'Выезд за пломбой', result: 'Пломбу установили.' }] }
-    if (method === 'PATCH' && path === '/work-tasks/1') { saved = (body as { result: string }).result; return { json: {} } }
+    if (method === 'PATCH' && path === '/work-tasks/1') { ({ result: saved, details } = body as { result: string; details: unknown }); return { json: { report_id: 'doc-1' } } }
   })
   await page.goto('/calendar')
   await page.getByRole('button', { name: 'Проверить прибор' }).click()
   await page.getByLabel('Исход выезда').selectOption('Устранить не удалось')
   await page.getByLabel('Комментарий').fill('Нужна бригада.')
   await page.getByLabel('Следующее действие').fill('Заменить счётчик')
+  await page.getByText('Расходы и экономия по документам').click()
+  await page.getByLabel('Расходы, ₽').fill('0')
+  await page.getByRole('button', { name: 'Сохранить результат' }).click()
+  await expect(page.getByRole('alert')).toContainText('Укажите документ')
+  expect(saved).toBe('')
+  await page.getByLabel('Основание суммы').fill('Акт № 23')
   await page.getByRole('button', { name: 'Сохранить результат' }).click()
   await expect(page.getByText('Устранить не удалось', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть акт' })).toHaveAttribute('href', /document=doc-1/)
+  expect(details).toMatchObject({ expense_rub: '0', document: 'Акт № 23', confirmed_savings_rub: null })
   expect(saved).toBe('Исход выезда: Устранить не удалось\nНужна бригада.\nСледующее действие: Заменить счётчик')
   await page.getByRole('button', { name: 'Выезд за пломбой' }).click()
   await expect(page.getByText('Пломбу установили.')).toBeVisible()
@@ -91,11 +100,10 @@ test('Сотруднику можно назначить отделение в �
   let saved
   const requests = await app(page, 'admin', (path, url, method, body) => {
     if (path === '/accounts' && method === 'POST') { saved = body; return { json: {}, status: 201 } }
-    if (path === '/offices') {
+    if (path === '/office-directory') {
       expect(url.searchParams.get('region_id')).toBe('rt')
-      const offset = Number(url.searchParams.get('offset')), limit = Number(url.searchParams.get('limit'))
-      return { json: Array.from({ length: Math.min(20001 - offset, limit) }, (_, i) => ({
-        id: 'bulk-' + (offset + i), name: 'Отделение ' + (offset + i), postal_code: String(100000 + offset + i),
+      return { json: Array.from({ length: 20001 }, (_, i) => ({
+        id: 'bulk-' + i, name: 'Отделение ' + i, postal_code: String(100000 + i),
         address: 'ул. Почтовая', region_id: 'rt',
       })) }
     }
@@ -109,5 +117,6 @@ test('Сотруднику можно назначить отделение в �
   await dialog.getByRole('button', { name: 'Сохранить' }).click()
   await expect(dialog).toHaveCount(0)
   expect(saved).toMatchObject({ login: 'new.operator', role: 'operator', office_id: 'bulk-20000', region_id: null })
-  expect(requests.some(path => path.includes('offset=20000'))).toBe(true)
+  expect(requests).toContain('/office-directory?region_id=rt')
+  expect(requests.some(path => path.startsWith('/offices?'))).toBe(false)
 })

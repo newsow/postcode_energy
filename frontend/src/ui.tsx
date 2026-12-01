@@ -1,5 +1,6 @@
-import { FileQuestion, MapPin, X } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { FileQuestion, Info, MapPin, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
@@ -29,13 +30,41 @@ export function PageTitle({ title, context, children }: { title: string; context
   </div>
 }
 
+function MetricHelp({ label, children }: { label: string; children: string }) {
+  const id = useId()
+  const ref = useRef<HTMLButtonElement>(null)
+  const [position, setPosition] = useState<{ left: number; top: number }>()
+  function show() {
+    const rect = ref.current!.getBoundingClientRect()
+    setPosition({ left: Math.max(8, Math.min(rect.left, innerWidth - 272)), top: rect.bottom + 5 })
+  }
+  useEffect(() => {
+    if (!position) return
+    const hide = () => setPosition(undefined)
+    const outside = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) hide() }
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') hide() }
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [position])
+  return <><button type="button" className="metric-info" ref={ref} aria-label={'Справка: ' + label} aria-describedby={position ? id : undefined}
+    onMouseEnter={show} onMouseLeave={() => setPosition(undefined)} onFocus={show} onBlur={() => setPosition(undefined)} onClick={show}><Info size={15} /></button>
+    {position && createPortal(<span role="tooltip" id={id} className="metric-tooltip" style={position}>{children}</span>, document.body)}</>
+}
+
 export interface Metric { label: string; value: string | number; hint?: string; note?: ReactNode; id?: string; tone?: 'info' | 'warning' | 'positive' | 'muted' }
 
 export function Summary({ metrics }: { metrics: Metric[] }) {
   return <dl className="summary" aria-label="Сводные показатели">
     {metrics.map(({ label, value, hint, note, id, tone }) => <div key={label} className="metric" data-tone={tone}>
-      <dt>{label}</dt><dd data-testid={id} data-missing={value === 'Нет оценки' || value === 'Нет данных'}>{value}</dd>
-      {hint && <dd className="metric-hint">{hint}</dd>}
+      <dt>{label}{hint && <MetricHelp label={label}>{hint}</MetricHelp>}</dt><dd data-testid={id} data-missing={value === 'Нет оценки' || value === 'Нет данных'}>{value}</dd>
       {note}
     </div>)}
   </dl>

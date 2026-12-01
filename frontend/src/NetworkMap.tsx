@@ -76,7 +76,7 @@ export default function NetworkMap({ regions, offices, stats, statuses, region, 
   const reset = useCallback((m: L.Map) => m.fitBounds(bounds, { padding: fitPadding, maxZoom: region ? 14 : 4, animate: false }), [bounds, region])
   useEffect(() => {
     const m = L.map(host.current!, {
-      zoomControl: false, scrollWheelZoom: false, zoomSnap: 0.5, minZoom: 1, maxZoom: 19,
+      zoomControl: false, scrollWheelZoom: false, zoomSnap: 0.25, minZoom: 1, maxZoom: 19,
       maxBoundsViscosity: 1, zoomAnimation: false, markerZoomAnimation: false, fadeAnimation: false,
     })
     const removeWheelZoom = enableWheelZoom(m)

@@ -63,10 +63,10 @@ function MonthlyReport({ report, office, assign }: { report: SupplyReport; offic
   const marks = { below_tolerance: '↓', above_tolerance: '↑', within_tolerance: '✓', insufficient_data: '–' }
   return <>
     <Summary metrics={[
-      { label: 'Проверено дней', value: report.checked_days + ' из ' + report.days.length, tone: 'info' },
+      { label: 'Проверено дней', value: report.checked_days + ' из ' + report.days.length, hint: 'Дни, когда удалось сопоставить измерения и договорный график.', tone: 'info' },
       { label: 'Ниже допуска', value: report.below_tolerance_days, tone: report.below_tolerance_days ? 'warning' : undefined },
       { label: 'Выше допуска', value: report.above_tolerance_days, tone: report.above_tolerance_days ? 'warning' : undefined },
-      { label: 'Недостаточно данных', value: report.insufficient_data_days, tone: report.insufficient_data_days ? 'muted' : undefined },
+      { label: 'Недостаточно данных', value: report.insufficient_data_days, hint: 'Выберите день в ведомости, чтобы увидеть причину пропуска.', tone: report.insufficient_data_days ? 'muted' : undefined },
     ]} />
     <div className="supply-audit">
       <section className="panel supply-calendar" aria-label="Календарь поставки">

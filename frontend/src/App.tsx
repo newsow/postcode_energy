@@ -1,3 +1,4 @@
+import { Reports } from './Reports'
 import { SupplierOverview } from './SupplierOverview'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
@@ -41,7 +42,7 @@ function Header({ session, home, onLogout }: { session: Session; home: string; o
   return <header className="app-header"><div className="header-content">
     <AppLink className="brand" to={home}><img src="/mark.svg" alt="" width="32" height="32" />Почта.Энерго</AppLink>
     <nav className="top-nav" aria-label="Разделы приложения">
-      {navigation[session.role].map(({ label, path }) => <AppLink key={path} to={path}
+      {[...navigation[session.role], { label: 'Отчёты', path: '/reports' }].map(({ label, path }) => <AppLink key={path} to={path}
         aria-current={(supplierOffice ? path === '/suppliers' : path === pathname || path !== '/' && pathname.startsWith(path + '/') ||
           (path === '/' || path === '/my-region') && pathname.startsWith('/regions/') ||
           path === '/my-office' && !!session.office_id && pathname === officeUrl(session.office_id)) ? 'page' : undefined}>{label}</AppLink>)}
@@ -77,7 +78,7 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const operator = session.role === 'operator'
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
-  const current = navigation[session.role].find(item => item.path === pathname)
+  const current = pathname === '/reports' ? { label: 'Отчёты' } : navigation[session.role].find(item => item.path === pathname)
   const fit = network && pathname === '/' || (network || regional) && (pathname === '/offices' || pathname === '/my-region' || /^\/regions\/[^/]+$/.test(pathname))
   const redirect = <Navigate to={home} replace />
 
@@ -90,6 +91,7 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
       ]} />}
       <Routes>
         <Route path="/suppliers" element={network || regional && session.region_id ? <SupplierOverview api={api} ownRegion={regional ? session.region_id! : undefined} /> : redirect} />
+        <Route path="/reports" element={<Reports api={api} assignee={engineer || operator} />} />
         <Route path="/budget" element={network || regional || officeManager ? <BudgetView api={api} session={session} /> : redirect} />
         <Route path="/" element={network ? <MonitoringView api={api} /> : redirect} />
         <Route path="/access" element={admin ? <AdminAccounts api={api} /> : redirect} />
@@ -143,8 +145,9 @@ export default function App() {
 
   if (pathname === '/login') {
     const manager = ['network_manager', 'regional_manager', 'office_manager'].includes(session.role)
-    const from = manager && typeof state?.from === 'string' && /^\/(?:offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(state.from)
-      ? state.from : navigation[session.role][0].path
+    const previous = typeof state?.from === 'string' ? state.from : ''
+    const allowed = /^\/reports(?:\?|$)/.test(previous) || manager && /^\/(?:offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(previous)
+    const from = allowed ? previous : navigation[session.role][0].path
     return <Navigate replace to={from} />
   }
   return <Authenticated key={session.access_token} session={session} onLogout={actions.logout} onExpired={actions.expire} />

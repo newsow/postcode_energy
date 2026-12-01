@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { accountRoles, ApiError, apiMessage, listAll, officeTime, officeUrl, unitLabel, useApiQuery } from './backend'
-import type { Account, Api, FieldDefinition, FieldValues, NamedRecord, OfficeRecord } from './backend'
+import type { Account, Api, FieldDefinition, FieldValues, NamedRecord, OfficeDirectoryEntry, OfficeRecord } from './backend'
 import { matchesOffice, OfficeFilters, OfficePicker } from './OfficePicker'
 import { matchesWords, usePages } from './list-search'
 import { resources } from './format'
@@ -37,7 +37,7 @@ export function AdminAccounts({ api }: { api: Api }) {
   const [loginFilter, setLoginFilter] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   const [scopeFilter, setScopeFilter] = useState('')
-  const [selectedOffice, setSelectedOffice] = useState<OfficeRecord | null>(null)
+  const [selectedOffice, setSelectedOffice] = useState<OfficeDirectoryEntry | null>(null)
   const load = useCallback(async (signal: AbortSignal) => {
     void version
     const [accounts, regions] = await Promise.all([listAll<Account>(api, '/accounts', signal), listAll<NamedRecord>(api, '/regions', signal)])
@@ -216,13 +216,17 @@ export function AdminCatalog({ api }: { api: Api }) {
   const [type, setType] = useState('')
   const [search, setSearch] = useState('')
   const [active, setActive] = useState<Catalog>('/offices')
-  const [open, setOpen] = useState<OfficeRecord | null>(null)
+  const [open, setOpen] = useState<OfficeDirectoryEntry | null>(null)
+  const officeId = open?.id
+  const profile = useApiQuery(useCallback((signal: AbortSignal) => officeId
+    ? api<OfficeRecord>(officeUrl(officeId), { signal }) : Promise.resolve(null), [api, officeId]))
   const [adding, setAdding] = useState(false)
   const [preset, setPreset] = useState('heat')
   const [version, setVersion] = useState(0)
-  const load = useCallback((signal: AbortSignal) => {
+  const load = useCallback((signal: AbortSignal): Promise<(CatalogEntry | OfficeDirectoryEntry)[]> => {
     void version
-    return listAll<CatalogEntry | OfficeRecord>(api, active, signal)
+    if (active === '/offices') return api<OfficeDirectoryEntry[]>('/office-directory', { signal })
+    return listAll<CatalogEntry>(api, active, signal)
   }, [api, active, version])
   const result = useApiQuery(load)
   const lookups = useCallback((signal: AbortSignal) => {
@@ -232,7 +236,7 @@ export function AdminCatalog({ api }: { api: Api }) {
   const options = useApiQuery(lookups)
   const [regions, types] = options?.data ?? [[], []]
   const entries = result?.data ?? []
-  const officeEntries = (entries as OfficeRecord[]).filter(row => (!region || row.region_id === region) && (!type || row.office_type_id === type) && matchesOffice(row, search.trim().toLocaleLowerCase('ru')))
+  const officeEntries = (entries as OfficeDirectoryEntry[]).filter(row => (!region || row.region_id === region) && (!type || row.office_type_id === type) && matchesOffice(row, search.trim().toLocaleLowerCase('ru')))
   const page = usePages(officeEntries, [region, type, search])
   const title = sections.find((row) => row.path === active)?.title ?? ''
 
@@ -258,7 +262,9 @@ export function AdminCatalog({ api }: { api: Api }) {
     <PageTitle title="Карточки отделений" />
     <div className="section-tabs" aria-label="Настройка карточек">{sections.map((row) => <button key={row.path} aria-pressed={active === row.path}
       onClick={() => { setOpen(null); setActive(row.path) }}>{row.title}</button>)}</div>
-    {open ? <OfficeSettings key={open.id} api={api} office={open} close={() => { setOpen(null); setVersion((value) => value + 1) }} /> : <section className="panel">
+    {open ? profile?.error ? <p role="alert">{apiMessage(profile.error)}</p>
+      : profile?.data ? <OfficeSettings key={open.id} api={api} office={profile.data} close={() => { setOpen(null); setVersion((value) => value + 1) }} />
+      : <p role="status">Загружаем паспорт…</p> : <section className="panel">
       <PanelHeading title={title} subtitle={active === '/office-fields' ? 'Дополнительные поля появятся в паспорте каждого отделения.' : undefined}
         end={<button className="button button-primary" onClick={() => setAdding(true)}>Добавить</button>} />
       {active === '/offices' && <OfficeFilters {...{ regions, types, region, type, search, setRegion, setType, setSearch }} />}

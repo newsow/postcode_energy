@@ -217,3 +217,12 @@ analytics_results = Table(
         "backend_snapshot", name="uq_analytics_result_version", postgresql_nulls_not_distinct=True,
     ),
 )
+
+reports = Table(
+    "reports", metadata, identifier(), ref("office_id", "offices"), ref("author_id", "users"),
+    Column("kind", String(16), nullable=False), Column("title", Text, nullable=False),
+    Column("fingerprint", String(64), nullable=False, unique=True),
+    Column("created_at", timestamp, nullable=False, server_default=text("now()")),
+    Column("payload", JSONB, nullable=False),
+)
+Index("ix_reports_office_created", reports.c.office_id, reports.c.created_at)

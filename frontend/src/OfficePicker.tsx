@@ -1,56 +1,39 @@
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { matchesWords } from './list-search'
 import { apiMessage, useApiQuery } from './backend'
-import type { Api, NamedRecord, OfficeRecord } from './backend'
+import type { Api, NamedRecord, OfficeDirectoryEntry } from './backend'
 
-export function matchesOffice(office: Pick<OfficeRecord, 'postal_code' | 'name' | 'address'>, needle: string) {
+export function matchesOffice(office: Pick<OfficeDirectoryEntry, 'postal_code' | 'name' | 'address'>, needle: string) {
   return matchesWords(needle, office.postal_code, office.name, office.address)
 }
 
-function RegionResults({ api, region, choose }: { api: Api; region: string; choose: (office: OfficeRecord) => void }) {
+function RegionResults({ api, region, choose }: { api: Api; region: string; choose: (office: OfficeDirectoryEntry) => void }) {
   const [text, setText] = useState('')
-  const [needle, setNeedle] = useState('')
   const [limit, setLimit] = useState(12)
   const [attempt, setAttempt] = useState(0)
-  const cache = useRef<{ rows: OfficeRecord[]; done: boolean }>({ rows: [], done: false })
-  useEffect(() => {
-    const timer = setTimeout(() => setNeedle(text.trim().toLocaleLowerCase('ru')), 180)
-    return () => clearTimeout(timer)
-  }, [text])
-  const load = useCallback(async (signal: AbortSignal) => {
-    void attempt
-    const source = cache.current
-    const matches = source.rows.filter(row => matchesOffice(row, needle))
-    while (!source.done && matches.length <= limit) {
-      const params = new URLSearchParams({ region_id: region, offset: String(source.rows.length), limit: '200' })
-      const rows = await api<OfficeRecord[]>('/offices?' + params, { signal })
-      signal.throwIfAborted()
-      source.rows.push(...rows)
-      source.done = rows.length < 200
-      matches.push(...rows.filter(row => matchesOffice(row, needle)))
-    }
-    return { rows: matches.slice(0, limit), more: matches.length > limit }
-  }, [api, region, limit, needle, attempt])
-  const result = useApiQuery(load)
+  const result = useApiQuery(useCallback((signal: AbortSignal) =>
+    api<OfficeDirectoryEntry[]>('/office-directory?' + new URLSearchParams({ region_id: region }), { signal }),
+    [api, region, attempt]))
+  const matches = result?.data?.filter(row => matchesOffice(row, text)) ?? []
   return <>
     <label className="field-control">Поиск отделения<input type="search" value={text} placeholder="Индекс, название или адрес"
       onChange={e => { setText(e.target.value); setLimit(12) }} /></label>
-    {text.trim().toLocaleLowerCase('ru') !== needle || !result ? <p role="status">Ищем отделения…</p>
+    {!result ? <p role="status">Ищем отделения…</p>
       : result.error ? <p role="alert">{apiMessage(result.error)} <button type="button" className="button" onClick={() => setAttempt(n => n + 1)}>Повторить</button></p>
       : result.data && <div className="picker-results">
-        {!result.data.rows.length && <p role="status">Отделения не найдены</p>}
-        {result.data.rows.map(row => <button key={row.id} type="button" onClick={() => choose(row)}>
+        {!matches.length && <p role="status">Отделения не найдены</p>}
+        {matches.slice(0, limit).map(row => <button key={row.id} type="button" onClick={() => choose(row)}>
           <strong>{row.name}</strong><small>{[row.postal_code, row.address].filter(Boolean).join(', ')}</small>
         </button>)}
-        {result.data.more && <button type="button" className="more-offices" onClick={() => setLimit(n => n + 12)}>Показать ещё</button>}
+        {matches.length > limit && <button type="button" className="more-offices" onClick={() => setLimit(n => n + 12)}>Показать ещё</button>}
       </div>}
   </>
 }
 
 export function OfficePicker({ api, label, regions, lockedRegion, office, change }: {
   api: Api; label: string; regions: NamedRecord[]; lockedRegion?: string
-  office: OfficeRecord | null; change: (office: OfficeRecord | null) => void
+  office: OfficeDirectoryEntry | null; change: (office: OfficeDirectoryEntry | null) => void
 }) {
   const [region, setRegion] = useState(lockedRegion ?? office?.region_id ?? '')
   return <fieldset className="office-picker"><legend>{label}</legend>

@@ -12,7 +12,8 @@ test('Из бюджета сети в проблемное отделение и
   })
   await page.goto('/budget?period=2025-09&resource=electricity')
   await expect(page.locator('.summary')).toContainText('0 ₽')
-  await expect(page.locator('.summary')).toContainText('Полный расчёт: 1 из 202')
+  await page.getByRole('button', { name: 'Справка: Известные начисления' }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('Полный расчёт: 1 из 202')
   await expect(page.locator('.summary')).toContainText('Нет оценки')
   await page.getByRole('link', { name: 'Татарстан республика' }).click()
   await expect(page.getByRole('combobox', { name: 'Статус отделения' })).toHaveValue('review')
@@ -73,4 +74,20 @@ test('Реестр руководителя совмещает статус за
   await expect(page.locator('tbody tr')).toHaveCount(1)
   await expect(page.locator('tbody')).toContainText('Казань 1')
   await expect(page.locator('tbody a')).toHaveAttribute('href', /period=2025-09/)
+})
+
+test('Бюджет сети показывает шесть регионов и ищет по всем страницам', async ({ page }) => {
+  const regions = Array.from({ length: 24 }, (_, i) => ({ id: 'r' + i, name: 'Регион ' + i }))
+  await app(page, 'network_manager', path => {
+    if (path === '/regions') return { json: regions }
+    if (path === '/monitoring') return { json: { regions: regions.map(({ id }) =>
+      ({ id, offices: 20, assessed: 5, billed: 5, charge: '150', potential: '25', deviations: 1 })), offices: [] } }
+  })
+  await page.goto('/budget?resource=heat&period=2025-01')
+  await expect(page.locator('tbody tr')).toHaveCount(6)
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await expect(page.locator('.list-pager')).toContainText('7–12 из 24')
+  await page.getByRole('searchbox', { name: 'Поиск региона' }).fill('Регион 23')
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Регион 23' })).toHaveAttribute('href', /regions\/r23/)
 })

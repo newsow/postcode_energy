@@ -16,7 +16,7 @@ from app import cli, db, main
 from app.analytics import AnalyticsImport, import_result
 from app.auth import hasher
 from app.cli import export_intervals, seed_demo
-from app.tables import analytics_results, contracts, offices, tariffs, users
+from app.tables import analytics_results, contracts, offices, reports, tariffs, users
 
 PASSWORD = "integration-test-password"
 JAN = "2025-01-01T00:00:00+03:00"
@@ -141,6 +141,8 @@ def test_heat_supply_contract_and_monthly_statement(live):
     assert report_data["checked_days"] == 3
     assert report_data["below_tolerance_days"] == report_data["above_tolerance_days"] == 1
     assert report_data["insufficient_data_days"] == 28
+    document = request(client, "POST", "offices/demo-145/reports", json={"kind": "heat", **january})
+    assert_pdf(client, document["id"])
     days = report_data["days"]
     assert len(days) == 31
     below = days[0]
@@ -411,6 +413,10 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert card["hypotheses"][0]["recommended_action"] == "Проверить настройки отопления"
     assert card["potential_payment_savings_rub"] == "20400.00" and "charge_rub" not in card
     assert Decimal(report(client)["charge_rub"]) == 80400
+    report_path = "offices/demo-145/reports"
+    report_body = {"kind": "energy", "month": params["start"], "resource": "heat"}
+    original = request(client, "POST", report_path, json=report_body)
+    assert_pdf(client, original["id"])
 
     period = {"resource": "heat", "start": "2025-01-01", "end": "2025-02-01"}
     with engine.begin() as connection:
@@ -450,6 +456,15 @@ def test_ds_result_round_trip(live, tmp_path, monkeypatch, capsys):
     assert stale["potential_payment_savings_rub"] is None
     assert stale["actual_consumption"] == card["actual_consumption"]
     assert Decimal(report(client)["consumption"]) == 27
+    login(client, "office_manager")
+    corrected = request(client, "POST", report_path, json=report_body)
+    with engine.connect() as connection:
+        snapshot_query = select(reports.c.payload)
+        before = connection.scalar(snapshot_query.where(reports.c.id == original["id"]))["data"]
+        after = connection.scalar(snapshot_query.where(reports.c.id == corrected["id"]))["data"]
+        assert before["analytics"]["potential_payment_savings_rub"] == "20400.00"
+        assert before["analytics"]["hypotheses"] == card["hypotheses"]
+        assert after["analytics"] is None and Decimal(after["consumption"]) == 27
     login(client, "regional_manager")
     updated = request(client, "GET", "monitoring", params=params)
     assert updated["offices"] == []
@@ -843,3 +858,77 @@ def test_workspaces_access_and_assignments(live):
     finished = request(client, "PATCH", f"work-tasks/{assigned['id']}", json={"result": "Номер совпадает"})
     assert finished["status"] == "completed"
     request(client, "PATCH", f"work-tasks/{assigned['id']}", 409, json={"result": "Повтор"})
+
+
+def assert_pdf(client, report_id):
+    response = client.get(f"/api/v1/reports/{report_id}/pdf")
+    assert response.status_code == 200, response.text[:200] if not response.is_success else ""
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF-")
+    assert response.content.rstrip().endswith(b"%%EOF")
+    pages = request(client, "GET", f"reports/{report_id}/preview")
+    assert pages and all(page.startswith("<svg ") for page in pages)
+
+
+def test_energy_report_preserves_source_data_and_scope(live):
+    client, engine = live
+    login(client, "regional_manager")
+    path = "offices/demo-fixed/reports"
+    body = {"kind": "energy", "month": "2025-01-01", "resource": "heat"}
+    request(client, "POST", path, 422, json={**body, "month": "2025-01-02"})
+    entry = request(client, "POST", path, json=body)
+    assert request(client, "POST", path, json=body)["id"] == entry["id"]
+    source = report(client, office="demo-fixed")
+    with engine.begin() as connection:
+        snapshot = connection.scalar(select(reports.c.payload).where(reports.c.id == entry["id"]))
+        assert snapshot["data"]["payment_type"] == "fixed"
+        assert snapshot["data"]["charge_rub"] == source["charge_rub"]
+        assert snapshot["data"]["consumption"] == source["consumption"]
+        assert snapshot["data"]["analytics"] is None
+        connection.execute(update(offices).where(offices.c.id == "demo-fixed").values(name="Новое название"))
+    revised = request(client, "POST", path, json=body)
+    assert revised["id"] != entry["id"]
+    assert revised["office_name"] == "Новое название"
+    assert request(client, "GET", "reports?kind=energy&limit=1&offset=1") == [entry]
+    assert request(client, "GET", "reports", params={"q": "Новое название"}) == [revised]
+    assert request(client, "GET", "reports", params={"q": "%_"}) == []
+    assert request(client, "GET", "reports?kind=work") == []
+    assert_pdf(client, entry["id"])
+    login(client, "office_manager")
+    assert request(client, "GET", "reports") == []
+    request(client, "GET", f"reports/{entry['id']}/pdf", 404)
+    request(client, "GET", f"reports/{entry['id']}/preview", 404)
+    request(client, "POST", path, 404, json=body)
+    login(client, "engineer")
+    request(client, "POST", "offices/demo-145/reports", 403, json=body)
+    assert request(client, "GET", "reports") == []
+
+
+def test_work_report_is_saved_with_task_and_documented_amounts(live):
+    client, engine = live
+    login(client, "office_manager")
+    task = request(client, "POST", "work-tasks", 201, json={
+        "office_id": "demo-145", "assignee_id": "operator", "kind": "meter_check", "title": "Сверить счётчик",
+        "reason": "Проверка расхода", "instructions": "Снять показания", "due_at": "2025-02-03T08:15:00",
+    })
+    path = f"work-tasks/{task['id']}"
+    details = {"outcome": "Сверено", "comment": "Показания совпали", "expense_rub": "0",
+               "confirmed_savings_rub": "125.50"}
+    body = {"result": "Показания совпали", "details": details}
+    login(client, "operator")
+    request(client, "PATCH", path, 422, json=body)
+    assert request(client, "GET", "work-tasks")[0]["status"] == "scheduled"
+    assert request(client, "GET", "reports") == []
+    details["document"] = "Акт № 4 от 03.02.2025"
+    doc_id = request(client, "PATCH", path, json=body)["report_id"]
+    assert request(client, "GET", "reports?kind=work")[0]["id"] == doc_id
+    with engine.connect() as connection:
+        data = connection.scalar(select(reports.c.payload).where(reports.c.id == doc_id))["data"]
+        assert data["task_id"] == task["id"]
+        assert data["details"] == {**details, "next_action": None}
+    assert_pdf(client, doc_id)
+    request(client, "PATCH", path, 409, json=body)
+    login(client, "engineer")
+    request(client, "GET", f"reports/{doc_id}/pdf", 404)
+    login(client, "office_manager")
+    assert_pdf(client, doc_id)

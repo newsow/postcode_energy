@@ -746,3 +746,22 @@ ol.breadcrumbs { list-style: none; padding: 0; margin: 0; }
   .summary:has([data-tone]) .metric { padding-block: 9px; }
   .supply-list a { flex-wrap: wrap; }
 }
+
+.create-report { display: grid; gap: .35rem; max-width: 24rem; }
+.report-preview { padding: 14px; display: grid; gap: 12px; }
+.preview-toolbar, .preview-toolbar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.preview-toolbar > .button-primary { margin-left: auto; }
+.dialog:has(.report-preview) { width: min(940px, 94vw); max-width: 94vw; }
+.report-paper { max-height: 65dvh; overflow: auto; background: #e6ebf0; border: 1px solid var(--line); padding: 8px; }
+.report-paper img { display: block; width: 100%; max-width: 760px; margin: auto; background: white; }
+.report-paper[data-zoomed="true"] img { width: 1120px; max-width: none; }
+@media (max-width: 680px) { .report-paper { padding: 2px; } }
+.work-finances summary { cursor: pointer; color: var(--blue); }
+.work-finances[open] label { margin-top: 8px; }
+.metric-info { display: inline-flex; vertical-align: middle; margin-left: 4px; padding: 3px; align-items: center; background: transparent; border: 0; color: var(--muted); cursor: help; }
+.metric-info:hover, .metric-info:focus-visible { color: var(--blue); }
+.metric-tooltip { position: fixed; z-index: 20; max-width: min(264px, calc(100vw - 16px)); background: #193550; color: white; padding: 9px 12px; border-radius: 4px; font-size: 13px; box-shadow: 0 3px 10px #142c4622; }
+.budget-search { width: min(190px, 42vw); border: 1px solid var(--line); padding: 7px 10px; border-radius: 4px; }
+
+.report-filters { flex-wrap: wrap; }
+.regional-directory > .list-pager, .region-ranking > .list-pager { flex: none; }

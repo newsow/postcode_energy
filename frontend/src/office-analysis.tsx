@@ -127,7 +127,7 @@ export function PeriodComparison({ results, labels, resource, title, chronologic
     ...(resource === 'water' ? [
       { label: 'Посетители', unit: 'чел.', values: values.map(v => v.visitors) },
       { label: 'Литры на посетителя', unit: 'л', values: values.map(v => v.perVisitor) },
-    ] : [{ label: 'Ожидание по истории', unit, values: values.map(v => v.expected) }]),
+    ] : [{ label: 'Прогноз расхода', unit, values: values.map(v => v.expected) }]),
     { label: 'Начисление', unit: '₽', values: values.map(v => v.charge) },
   ]
   const [before, after] = values
@@ -211,7 +211,7 @@ function PeerPanel({ peers }: { peers: AnalyticsResult['peer_comparison'] }) {
   return <section className="panel">
     <PanelHeading title="Сравнение с аналогами по площади" end={<Badge tone={status.tone}>{noReference ? 'Ориентир недоступен' : status.text}</Badge>} />
     {unavailable ? <p className="panel-foot">{noReference ? 'Расход группы не позволяет рассчитать отклонение.'
-      : 'Группы для сравнения пока недостаточно. Ожидание по истории отделения показано выше.'}
+      : 'Пока мало отделений с похожей площадью.'}
       {!!peers?.peer_count && ` Найдено аналогов: ${count(peers.peer_count)}.`}</p>
       : <Summary metrics={[
         { label: 'Ориентир', value: amount(peers.median_expected_consumption, unitLabel(peers.unit)) },
@@ -242,7 +242,7 @@ function primaryReview(resource: Resource, data: AnalyticsResult | undefined, co
     action: 'Сверьте оба показания, даты и номер счётчика с первичным документом.', role: 'operator',
   }
   if (codes.has('meter_reset')) return {
-    title: 'Сверить сброс или замену', basis: 'В выбранном периоде зарегистрирован сброс счётчика.',
+    title: 'Сверить сброс или замену', basis: 'В этом месяце у счётчика был сброс.',
     action: 'Сверьте даты, номер счётчика и показания до и после события с актом.', role: 'operator',
   }
   const reading = data?.hypotheses.find(item => meterCheckTypes.has(item.type))
@@ -253,7 +253,7 @@ function primaryReview(resource: Resource, data: AnalyticsResult | undefined, co
       action: 'Сверьте оба показания с первичным документом и уточните, работало ли отделение.', role: 'operator' }
   }
   if (codes.has('no_exact_interval')) return {
-    title: 'Проверить полноту показаний', basis: 'За выбранный период отсутствует точный интервал учёта отделения.',
+    title: 'Проверить полноту показаний', basis: 'Не хватает показаний на начало или конец месяца.',
     action: 'Сверьте даты и значения на границах периода с журналом показаний.', role: 'operator',
   }
   const peerReview = resource === 'electricity' && data?.peer_comparison?.status === 'persistently_above_peers'
@@ -261,7 +261,7 @@ function primaryReview(resource: Resource, data: AnalyticsResult | undefined, co
   const basis = `Факт ${amount(data.actual_consumption, unit)}, прогноз ${amount(data.expected_consumption, unit)}.`
   if (resource === 'electricity') return {
     title: 'Снять контрольные показания вне смены',
-    basis: peerReview ? basis + ' Расход устойчиво выше ориентира по аналогам.' : basis,
+    basis: peerReview ? basis + ' Расход превышает ориентир аналогов как минимум второй месяц за три месяца.' : basis,
     action: 'Запишите показания счётчика после закрытия и перед открытием в две обычные смены.', role: 'operator',
   }
   if (resource === 'water') return {
@@ -327,7 +327,7 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
   if (data?.expected_consumption != null) {
     const adjustedWater = isWater && data.model_version?.startsWith('expanded-utilities-batch-water-activity-v1-')
     metrics.push({
-      label: adjustedWater ? 'Ожидаемый расход с учётом посещаемости' : 'Ожидание по истории',
+      label: adjustedWater ? 'Прогноз с учётом посещаемости' : 'Прогноз расхода',
       value: amount(data.expected_consumption, unit),
       hint: adjustedWater ? 'Учитывает посетителей и рабочие дни за выбранный месяц' : undefined,
     })
@@ -335,6 +335,11 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
       metrics.push({ label: 'Ожидаемый диапазон', value: `${decimalText(data.expected_consumption_lower)}–${decimalText(data.expected_consumption_upper)} ${unit}` })
     }
     metrics.push({ label: 'Отклонение от ожидания', tone: !stale && data.analysis_status === 'review_required' ? 'warning' : undefined, value: percent(data.deviation_pct) })
+  }
+  if (!stale && data?.potential_payment_savings_rub != null) {
+    metrics.push({ label: 'Потенциальная экономия', value: amount(data.potential_payment_savings_rub, '₽'),
+      tone: Number(data.potential_payment_savings_rub) > 0 ? 'positive' : undefined,
+      hint: 'На сколько может снизиться начисление за месяц при расходе на уровне прогноза и действующих условиях договора.' })
   }
   const paymentLabel = { metered: 'По счётчику', fixed: 'Фиксированный платёж', mixed: 'Смешанная оплата' }
   const billing = bill.status === 'fulfilled' ? bill.value : undefined
@@ -361,11 +366,11 @@ export function AnalyticsPanel({ api, id, resource, month, availableMonths, assi
       {stale && <p className="panel-foot" role="status">Исходные данные изменились. Показан предыдущий расчёт.</p>}
       {reason && <Empty title={reason[0]} description={reason[1]} />}
       {analysis.status === 'rejected' && (!reason || !isNotFound(analysis.reason)) && <Empty title={isNotFound(analysis.reason) ? 'Аналитика ещё не рассчитана' : 'Не удалось загрузить аналитику'}
-        description={isNotFound(analysis.reason) ? 'Выберите другой месяц или вернитесь после расчёта.' : apiMessage(analysis.reason)}>
+        description={isNotFound(analysis.reason) ? 'Попробуйте выбрать другой месяц.' : apiMessage(analysis.reason)}>
         {!isNotFound(analysis.reason) && <button className="button" onClick={() => setAttempt((n) => n + 1)}>Повторить</button>}
       </Empty>}
       {data?.status_reasons.filter((code) => reasons[code] && !['resource_absent', 'measurement_scope_not_office', 'no_exact_interval'].includes(code)).map((code) => <p className="panel-foot" key={code}>{reasons[code]}</p>)}
-      {data?.analysis_status === 'insufficient_data' && !data.status_reasons.some((code) => reasons[code]) && <p className="panel-foot">Для сравнения за выбранный период не хватает исходных данных.</p>}
+      {data?.analysis_status === 'insufficient_data' && !data.status_reasons.some((code) => reasons[code]) && <p className="panel-foot">За этот месяц не хватает данных для сравнения.</p>}
       {(!reason || values.actual != null) && (data || values.actual != null) && <Summary metrics={metrics} />}
     </section>
     {(review || !!details.length) && <section className="panel"><PanelHeading title="Что проверить" />

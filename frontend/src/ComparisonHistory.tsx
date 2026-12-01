@@ -1,7 +1,7 @@
 import { lastSixMonths, MonthlyLines } from './MonthlyLines'
 import { useCallback } from 'react'
 import { apiMessage, asMonth, localMonthBounds, monthLabel, officeUrl, useApiQuery } from './backend'
-import type { AnalysisPeriod, AnalyticsResult, Api, OfficeRecord } from './backend'
+import type { AnalysisPeriod, AnalyticsResult, Api, OfficeDirectoryEntry } from './backend'
 import { resources } from './format'
 import type { Resource } from './format'
 import { PanelHeading } from './ui'
@@ -24,7 +24,7 @@ async function history(api: Api, id: string, resource: Resource, months: string[
 }
 
 export function ComparisonHistory({ api, first, second, resource, month }: {
-  api: Api; first: OfficeRecord; second: OfficeRecord; resource: Resource; month: string
+  api: Api; first: OfficeDirectoryEntry; second: OfficeDirectoryEntry; resource: Resource; month: string
 }) {
   const load = useCallback(async (signal: AbortSignal) => {
     const months = lastSixMonths(month)

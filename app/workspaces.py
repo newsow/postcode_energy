@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, Field
 from sqlalchemy import and_, delete, select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.reports import WorkDetails, store_work
 from app.auth import Admin, Db, User, hasher, office_scope
 from app.records import add, change, get_row, office_row
 from app.registry import Limit, Offset
@@ -128,6 +129,7 @@ class TaskInput(Input):
 
 class TaskResult(Input):
     result: Reason
+    details: WorkDetails | None = None
 
 
 class WorkTask(TaskInput):
@@ -139,6 +141,10 @@ class WorkTask(TaskInput):
     address: str
     timezone: str
     assignee: str
+
+
+class CompletedTask(WorkTask):
+    report_id: Id
 
 
 def manager_only(user):
@@ -218,7 +224,7 @@ def create_task(body: TaskInput, db: Db, user: User) -> WorkTask:
 
 
 @router.patch("/work-tasks/{task_id}")
-def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> WorkTask:
+def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> CompletedTask:
     if user["role"] not in {"engineer", "operator"}:
         raise HTTPException(403, "Only the assignee can complete work")
     query = task_query.where(maintenance_tasks.c.id == task_id, maintenance_tasks.c.assignee_id == user["id"])
@@ -228,4 +234,5 @@ def finish_task(task_id: Id, body: TaskResult, db: Db, user: User) -> WorkTask:
     if task["status"] == "completed":
         raise HTTPException(409, "This work has already been completed")
     change(db, maintenance_tasks, task_id, {"result": body.result, "status": "completed"})
-    return get_row(db, task_query.where(maintenance_tasks.c.id == task_id))
+    document = store_work(db, task, user, body.result, body.details)
+    return get_row(db, task_query.where(maintenance_tasks.c.id == task_id)) | {"report_id": document["id"]}

@@ -13,9 +13,14 @@ test('На главной есть прогнозная экономия и по
   await page.goto('/?resource=heat&period=2025-02')
   const metric = page.locator('.metric').filter({ hasText: 'Потенциальная экономия' })
   await expect(metric).toContainText(/9\s000 ₽/)
-  await expect(metric).toContainText('Оценка по прогнозу модели')
-  await expect(metric).toContainText('Расчёт в ₽ у 1 из 3 отделений')
-  await expect(metric).toContainText('Выше прогноза: 5 Гкал')
+  await expect(metric).toContainText('Оценка в рублях для 1 из 3 отделений')
+  const help = metric.getByRole('button', { name: 'Справка: Потенциальная экономия' })
+  await help.hover()
+  await expect(page.getByRole('tooltip')).toContainText('Сверх прогноза за месяц: 5 Гкал')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await help.focus()
+  await expect(help).toHaveAccessibleDescription(/Возможное снижение платежа/)
 })
 
 test('Карта раскрывает плотные группы, открывает совпадающие точки и сохраняет период', async ({ page }) => {
@@ -30,7 +35,7 @@ test('Карта раскрывает плотные группы, открыв�
   const before = (await cluster.boundingBox())!
   await cluster.hover()
   await page.mouse.wheel(0, -120)
-  await expect(map).toHaveAttribute('data-zoom', String(level + 0.5))
+  await expect(map).toHaveAttribute('data-zoom', String(level + 0.75))
   const after = (await cluster.boundingBox())!
   expect(Math.abs(after.x - before.x)).toBeLessThan(2)
   expect(Math.abs(after.y - before.y)).toBeLessThan(2)
@@ -43,13 +48,16 @@ test('Карта раскрывает плотные группы, открыв�
   await expect(page.getByRole('heading', { name: 'Что проверить' })).toBeVisible()
 })
 
-test('Прокрутка реестра региона оставляет карту на экране, последнее отделение открывается клавиатурой', async ({ page }) => {
+test('Регион показывает отделения страницами, поиск находит последнее отделение с клавиатуры', async ({ page }) => {
   await app(page, 'regional_manager')
   await page.goto('/my-region')
   const list = page.getByLabel('Список отделений региона')
-  const last = list.getByRole('link').last()
+  await expect(list.getByRole('link')).toHaveCount(12)
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await expect(page.locator('.list-pager')).toContainText('13–24')
+  await page.getByRole('searchbox', { name: 'Найти отделение в регионе' }).fill('420201')
+  const last = list.getByRole('link', { name: 'Казань 201' })
   await last.focus()
-  expect(await list.evaluate(e => e.scrollTop)).toBeGreaterThan(0)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expect(page.locator('.region-map-board')).toBeInViewport()
   await last.press('Enter')
@@ -65,7 +73,7 @@ test('Сравнение на телефоне находит отделение
   await page.goto('/compare?resource=electricity&period=2025-09')
   await chooseOffice(page, 'Первое отделение', 'rt', '420201', 'Казань 201')
   await chooseOffice(page, 'Второе отделение', 'msk', 'Мира, 202', 'Москва 1')
-  expect(requests.some(r => r.includes('region_id=rt') && r.includes('offset=200'))).toBe(true)
+  expect(requests).toContain('/office-directory?region_id=rt')
   expect(requests.some(r => r.startsWith('/offices?') && !r.includes('region_id='))).toBe(false)
   const chart = page.getByRole('figure', { name: 'Сравнение отделений' })
   await expect(chart.locator('figcaption')).toContainText('Казань 201')
@@ -81,8 +89,7 @@ test('Сравнение на телефоне находит отделение
   await first.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('msk')
   await expect(first.getByRole('button', { name: /Казань/ })).toHaveCount(0)
   await expect(page.getByRole('figure')).toHaveCount(0)
-  await page.getByRole('button', { name: 'По месяцам' }).click()
-  await expect(page.getByRole('group', { name: 'Второе отделение' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'По месяцам' })).toHaveCount(0)
 })
 
 test('На карте страны колесо раскрывает отделения, перетаскивание меняет вид, сброс возвращает регионы', async ({ page }) => {
@@ -108,7 +115,7 @@ test('На карте страны колесо раскрывает отдел�
   await page.getByRole('button', { name: 'Исходный масштаб' }).click()
   await page.mouse.move(x, y)
   await page.mouse.wheel(0, -750)
-  await expect(map).toHaveAttribute('data-zoom', String(home + 0.5))
+  await expect(map).toHaveAttribute('data-zoom', String(home + 0.75))
   const zoomIn = page.getByRole('button', { name: 'Приблизить' })
   while (Number(await map.getAttribute('data-zoom')) < 4) await zoomIn.click()
   await expect(map.getByRole('button', { name: /Отделения в группе/ }).first()).toBeAttached()
@@ -117,7 +124,7 @@ test('На карте страны колесо раскрывает отдел�
   await expect(map.getByRole('button', { name: /Отделения в группе/ })).toHaveCount(0)
 })
 
-test('Тачпад накапливает мелкие движения, быстрая серия ограничена половиной уровня', async ({ page }) => {
+test('Тачпад накапливает мелкие движения, быстрая серия ограничена одним шагом', async ({ page }) => {
   await app(page, 'network_manager')
   await page.goto('/')
   const map = page.getByLabel('Регионы России', { exact: true })
@@ -138,7 +145,7 @@ test('Тачпад накапливает мелкие движения, быс�
   await scroll([-22, -22, 8, -22])
   await expect(map).toHaveAttribute('data-zoom', String(home))
   await scroll([-22, -22, -650, -650])
-  await expect(map).toHaveAttribute('data-zoom', String(home + 0.5))
+  await expect(map).toHaveAttribute('data-zoom', String(home + 0.75))
   await page.clock.fastForward(500)
   await scroll([3], 1)
   await expect(map).toHaveAttribute('data-zoom', String(home))
@@ -189,21 +196,4 @@ test('Руководитель региона видит собственную 
     await expect(field).toHaveValue('rt')
     await expect(field.locator('option[value="msk"]')).toHaveCount(0)
   }
-})
-
-test('Сравнение месяцев сохраняет единицы, хронологию, нули и пропуски', async ({ page }) => {
-  await app(page, 'regional_manager', (path, url) => {
-    if (path.endsWith('/analytics')) return { json: { period_start: url.searchParams.get('start'), actual_consumption: url.searchParams.get('start') === '2025-09-01' ? '15' : '0', unit: 'kWh' } }
-    if (path.endsWith('/consumption')) return { json: { charge_rub: null, unit: 'kWh' } }
-  })
-  await page.goto('/compare?resource=electricity&period=2025-09')
-  await page.getByRole('button', { name: 'По месяцам' }).click()
-  await chooseOffice(page, 'Отделение', 'rt', '420001', 'Казань 1')
-  const usage = page.getByRole('figure', { name: 'Фактический расход' })
-  await expect(usage.locator('figcaption')).toContainText('кВт·ч')
-  await expect(usage.locator('.column-number')).toHaveText(['0', '15'])
-  await expect(usage.locator('.column-pair small').first()).toContainText('июль')
-  const charge = page.getByRole('figure', { name: 'Начисление' })
-  await expect(charge.locator('.column-number')).toHaveText(['Нет данных', 'Нет данных'])
-  await expect(charge.locator('i')).toHaveCount(0)
 })

@@ -4,7 +4,7 @@ import type { FormEvent } from 'react'
 import { apiMessage, listAll, useApiQuery, workKinds } from './backend'
 import type { Api, WorkTask } from './backend'
 import { dateLabel } from './format'
-import { Badge, Dialog, Empty, PageTitle, PanelHeading } from './ui'
+import { AppLink, Badge, Dialog, Empty, PageTitle, PanelHeading } from './ui'
 
 const dayFormat = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' })
@@ -30,16 +30,26 @@ export function WorkCalendar({ api, isAssignee }: { api: Api; isAssignee: boolea
   }, [api, revision])
   const result = useApiQuery(load)
 
-  async function complete(id: string, notes: string) {
-    await api('/work-tasks/' + id, { method: 'PATCH', body: JSON.stringify({ result: notes }) })
-    setRevision((value) => value + 1)
+  const [reportId, setReportId] = useState('')
+  async function complete(id: string, notes: string, details: WorkDetails) {
+    const task = await api<{ report_id?: string }>('/work-tasks/' + id, { method: 'PATCH', body: JSON.stringify({ result: notes, details }) })
+    setReportId(task.report_id ?? '')
+    setRevision(value => value + 1)
   }
-  return <Calendar tasks={result?.data ?? []} waiting={!result} error={result?.error ? apiMessage(result.error) : ''}
-    isAssignee={isAssignee} onComplete={complete} />
+  return <>
+    {reportId && <p className="notice" role="status">Работа завершена. <AppLink to="/reports" query={{ document: reportId }}>Открыть акт</AppLink></p>}
+    <Calendar tasks={result?.data ?? []} waiting={!result} error={result?.error ? apiMessage(result.error) : ''}
+      isAssignee={isAssignee} onComplete={complete} />
+  </>
+}
+
+type WorkDetails = {
+  outcome: string; comment: string; next_action: string | null
+  expense_rub: string | null; confirmed_savings_rub: string | null; document: string | null
 }
 
 function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
-  tasks: WorkTask[]; waiting: boolean; error: string; isAssignee: boolean; onComplete: (id: string, notes: string) => Promise<void>
+  tasks: WorkTask[]; waiting: boolean; error: string; isAssignee: boolean; onComplete: (id: string, notes: string, details: WorkDetails) => Promise<void>
 }) {
   const today = localDay(new Date())
   const firstPending = tasks.find((task) => !task.result && localDay(task.due_at, task.timezone) >= today)
@@ -74,15 +84,22 @@ function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
     if (!open) return
     if (notes.length > 1000) { setFormError('Сократите отчёт до 1000 знаков вместе с исходом и следующим действием.'); return }
     if (!comment) { setFormError('Опишите результат работы.'); return }
+    const field = (key: string) => String(form.get(key) ?? '').trim() || null
+    const details = { outcome: String(form.get('outcome')), comment, next_action: next || null,
+      expense_rub: field('expense'), confirmed_savings_rub: field('savings'), document: field('document') }
+    if ((details.expense_rub || details.confirmed_savings_rub) && !details.document) {
+      setFormError('Укажите документ, по которому внесли сумму.')
+      return
+    }
     setBusy(true)
     setFormError('')
-    try { await onComplete(open.id, notes); setPicked(selected); setOpen(undefined) }
+    try { await onComplete(open.id, notes, details); setPicked(selected); setOpen(undefined) }
     catch (problem) { setFormError(apiMessage(problem)) }
     finally { setBusy(false) }
   }
 
   return <>
-    <PageTitle title={isAssignee ? 'Календарь работ' : 'Работы'} context={isAssignee ? 'Ваши назначенные проверки и работы.' : 'Календарь назначенных работ.'}>
+    <PageTitle title={isAssignee ? 'Календарь работ' : 'Работы'} >
       <button className="button" onClick={() => setPicked(today)}>Сегодня</button>
     </PageTitle>
     <div className="calendar-layout">
@@ -108,7 +125,7 @@ function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
       <section className="panel">
         <PanelHeading title={dayFormat.format(new Date(`${selected}T12:00:00Z`))} />
         {error ? <p className="panel-foot" role="alert">{error}</p> : waiting ? <p className="panel-foot" role="status">Загружаем работы…</p>
-          : !tasks.length ? <Empty title="Работ пока нет" description="Работа появится здесь после назначения руководителем отделения или региона." />
+          : !tasks.length ? <Empty title="Работ пока нет" description="Здесь появятся назначенные работы." />
           : !selectedTasks.length ? <p className="panel-foot">Работ на эту дату нет.</p>
             : selectedTasks.map((task) => <div className="hypothesis calendar-task" key={task.id}>
               <div className="calendar-task-top"><span>{localTime(task)} · {kindLabel(task)}</span><Badge tone={task.result ? 'green' : 'blue'}>{task.result ? 'Выполнена' : 'Назначена'}</Badge></div>
@@ -132,6 +149,11 @@ function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
           {outcomes.map(outcome => <option key={outcome}>{outcome}</option>)}</select></label>
         <label>Комментарий<textarea name="notes" rows={3} required maxLength={1000} /></label>
         <label>Следующее действие (при необходимости)<input name="next" maxLength={1000} /></label>
+        <details className="work-finances"><summary>Расходы и экономия по документам</summary>
+          <label>Расходы, ₽<input name="expense" type="number" step="0.01" min="0" /></label>
+          <label>Подтверждённая экономия, ₽<input name="savings" type="number" step="0.01" min="0" /></label>
+          <label>Основание суммы<input name="document" placeholder="Например, номер и дата акта" maxLength={1000} /></label>
+        </details>
       </>}
       {formError && <p className="form-error" role="alert">{formError}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={() => setOpen(undefined)}>Закрыть</button>

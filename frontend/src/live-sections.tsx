@@ -63,7 +63,7 @@ export function LiveReadings({ api, officeId }: { api: Api; officeId: string }) 
   }
 
   return <>
-    <PageTitle title="Ввод показаний" context="Запишите значение, которое показывает счётчик.">
+    <PageTitle title="Ввод показаний">
       {records.length > 0 && <button className="button" onClick={() => exportJournal(records)}>Выгрузить CSV</button>}
       {meters.length > 0 && <button className="button button-primary" onClick={() => { setError(''); setAdding(true) }}>Внести показание</button>}
     </PageTitle>

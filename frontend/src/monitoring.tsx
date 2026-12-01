@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Api } from './backend'
-import { apiMessage, localMonthBounds, monthLabel, officeUrl, useApiQuery } from './backend'
+import { apiMessage, localMonthBounds, officeUrl, useApiQuery } from './backend'
 import { count, coverage, quantity, resources, rubles } from './format'
 import { useDirectory } from './live-offices'
 import { AnalysisFilters, useAnalysisFilters } from './office-analysis'
 import { AppLink, Badge, Breadcrumbs, Empty, PageTitle, PanelHeading, Summary } from './ui'
 import { needsReview, officeState, totalAmount, type MonitoringData } from './monitoring-data'
+import { usePages } from './list-search'
 import { matchesOffice, StatusFilter } from './OfficePicker'
 
 const NetworkMap = lazy(() => import('./NetworkMap'))
@@ -50,6 +51,8 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
     const state = officeState(status)
     return (!statusFilter || statusFilter === state) && matchesOffice(office, searchText)
   }).sort((a, b) => Number(needsReview(statuses.get(b.id))) - Number(needsReview(statuses.get(a.id)))) : []
+  const officePage = usePages(visible, [regionId ?? '', searchText, statusFilter, filters.resource, filters.month], 12)
+  const regionPage = usePages(ranked, [filters.resource, filters.month], 6)
   const map = <Suspense fallback={<p role="status">Загружаем карту…</p>}><NetworkMap {...{ regions, offices, stats, statuses, region }} filters={filterQuery} /></Suspense>
   return <>
     {regionId && <Breadcrumbs items={[...(regional ? [] : [{ label: 'Обзор сети', to: '/' }]), { label: region?.name ?? 'Регион' }]} />}
@@ -63,10 +66,9 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
         hint: rows.some((item) => item.charge != null) ? `Полный расчёт у ${count(rows.reduce((sum, item) => sum + item.billed, 0))} из ${count(offices.length)} отделений` : undefined },
       { label: 'Потенциальная экономия', tone: potential != null && potential > 0 ? 'positive' : undefined,
         value: data ? rubles(potential) : '—',
-        hint: data ? 'Оценка по прогнозу модели при снижении расхода до ожидаемого уровня' : undefined,
-        note: data && <dd className="metric-hint">{resources[filters.resource].name} · {monthLabel(filters.month)}
-          {potential != null && ` · Расчёт в ₽ у ${count(pricedOffices)} из ${count(officesInScope)} отделений`}
-          {positiveDeviation != null && ` · Выше прогноза: ${quantity(positiveDeviation)} ${resources[filters.resource].unit}`}</dd> },
+        hint: data ? 'Возможное снижение платежа при расходе на уровне прогноза.' +
+          (positiveDeviation == null ? '' : ` Сверх прогноза за месяц: ${quantity(positiveDeviation)} ${resources[filters.resource].unit}.`) : undefined,
+        note: potential != null && <dd className="metric-hint">Оценка в рублях для {count(pricedOffices)} из {count(officesInScope)} отделений</dd> },
       { tone: attention.length ? 'warning' : undefined, label: regionId ? 'Отделения с отклонениями' : 'Регионы с отклонениями',
         value: data && assessed ? count(regionId ? rows.reduce((sum, row) => sum + row.deviations, 0) : attention.length) : '—' },
       { label: 'Отделения с оценкой', tone: data ? 'info' : undefined, value: data ? coverage(assessed, offices.length) : '—',
@@ -83,9 +85,9 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
             return next
           }, { replace: true })} /></div>
         {!directory || !!statusFilter && !result ? <p className="panel-foot" role="status">Загружаем отделения…</p>
-          : !offices.length ? <Empty title="Отделений пока нет" description="Когда администратор добавит отделения, здесь появятся их карточки." />
+          : !offices.length ? <Empty title="Отделений пока нет" description="Проверьте выбранный регион." />
             : !visible.length ? <p className="panel-foot">По выбранным условиям отделений нет.</p> : <div className="table-scroll" tabIndex={0} aria-label="Список отделений региона"><table className="data-table"><thead><tr><th>Отделение</th><th>Статус за месяц</th></tr></thead>
-              <tbody>{visible.map((office) => {
+              <tbody>{officePage.rows.map((office) => {
                   const row = statuses.get(office.id)
                   const persistent = row?.peer_status === 'persistently_above_peers'
                   const review = row?.status === 'review_required' || persistent
@@ -93,14 +95,15 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
                     <td><Badge tone={review ? 'yellow' : row?.status === 'within_expected' ? 'green' : 'gray'}>{persistent ? 'Устойчиво выше аналогов'
                       : review ? 'Требуется проверка' : row?.status === 'within_expected' ? 'В ожидаемом диапазоне' : 'Нет оценки'}</Badge></td></tr>
                 })}</tbody></table></div>}
+        {officePage.controls}
       </section>
     </div> : <div className="network-layout live-network-layout">
       {map}
       <section className="panel region-ranking">
         <PanelHeading title={withPotential.length ? 'Потенциал снижения платежей' : 'Отделения по регионам'} />
         {!directory ? <p className="panel-foot" role="status">Загружаем регионы…</p> : !ranked.length
-          ? <Empty title="Сеть пока не заполнена" description="Когда администратор добавит регионы и отделения, здесь появится обзор сети." />
-          : <ul className="ranking-list live-ranking">{ranked.map((item) => {
+          ? <Empty title="Сеть пока не заполнена" description="Добавьте отделения в реестр." />
+          : <ul className="ranking-list live-ranking">{regionPage.rows.map((item) => {
             const stat = stats.get(item.id)
             return <li key={item.id}><AppLink className="live-rank-item" to={regionUrl(item.id)} query={filterQuery}>
               <span><strong>{item.name}</strong><small>Оценено {count(stat?.assessed ?? 0)} из {count(officeCounts.get(item.id) ?? 0)}</small></span>
@@ -108,6 +111,7 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
                 ? <><b>{count(stat.deviations)}</b> с отклонениями</> : 'Нет оценки'}</span>
             </AppLink></li>
           })}</ul>}
+        {ranked.length > 6 && regionPage.controls}
       </section>
     </div>}
   </>

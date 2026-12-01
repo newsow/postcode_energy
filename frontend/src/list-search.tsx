@@ -8,10 +8,9 @@ export function matchesWords(query: string, ...fields: (string | null | undefine
   return terms.every(term => tokens.some(token => /^\d+$/.test(term) ? token.startsWith(term) : token.includes(term)))
 }
 
-export function usePages<T>(rows: T[], filters: string[]) {
+export function usePages<T>(rows: T[], filters: string[], size = 20) {
   const key = JSON.stringify(filters)
   const [selected, select] = useState({ key, index: 0 })
-  const size = 20
   const last = Math.max(0, Math.ceil(rows.length / size) - 1)
   const index = selected.key === key ? Math.min(last, selected.index) : 0
   const start = index * size

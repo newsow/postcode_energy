@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { ApiError, apiMessage, listAll, officeUrl, useApiQuery, type Api, type NamedRecord, type OfficeRecord } from './backend'
+import { ApiError, apiMessage, listAll, officeUrl, useApiQuery, type Api, type NamedRecord, type OfficeDirectoryEntry, type OfficeRecord } from './backend'
 import { columns, readHeatCsv, type Kind } from './heat-import-csv'
 import { OfficePicker } from './OfficePicker'
 import { Empty, PageTitle, PanelHeading } from './ui'
@@ -88,7 +88,7 @@ function FileImport({ api, contract, kind }: { api: Api; contract: string; kind:
       onChange={e => { setFile(e.target.files?.[0] ?? null); setResult(''); setError('') }} /></label>
       <a href={'/examples/' + kind + '.csv'} download>Скачать шаблон CSV</a>
       <a href={'/examples/' + kind + '.json'} download>Скачать пример JSON</a></div>
-    <p className="panel-foot">Сохраните CSV в UTF-8 и оставьте заголовки из шаблона. Общие параметры можно указать в первой строке данных.</p>
+    <p className="panel-foot">CSV должен быть в UTF-8 с заголовками из шаблона. Сведения о документе достаточно указать в первой строке.</p>
     {!!query?.error && <p role="alert" className="form-error">{query.error instanceof Error ? query.error.message : 'Ошибка чтения файла.'}</p>}
     {file && !query && <p role="status">Читаем файл…</p>}
     {preview && <>
@@ -102,13 +102,13 @@ function FileImport({ api, contract, kind }: { api: Api; contract: string; kind:
       <div><button className="button button-primary" disabled={busy || !!result} onClick={submit}>{busy ? 'Загружаем…' : 'Загрузить в договор'}</button></div>
     </>}
     {error && <p role="alert" className="form-error">{error}</p>}
-    {result && <p role="status" className="notice">Данные приняты. ID записи: {result}. Повтор того же файла сохраняет этот ID.</p>}
+    {result && <p role="status" className="notice">Документ принят. Номер записи: {result}.</p>}
   </div>
 }
 
 function ContractImport({ api, officeId }: { api: Api; officeId: string }) {
   const [selected, setSelected] = useState('')
-  const [kind, setKind] = useState<Kind>('temperature-schedules')
+  const [kind, setKind] = useState<Kind>('temperature-statements')
   const query = useApiQuery(useCallback(async (signal: AbortSignal) => {
     const services = await listAll<{ id: string; resource_id: string }>(api, '/office-resources?' + new URLSearchParams({ office_id: officeId }), signal)
     const heat = services.find(row => row.resource_id === 'heat')
@@ -117,7 +117,7 @@ function ContractImport({ api, officeId }: { api: Api; officeId: string }) {
   if (!query) return <p className="panel-foot" role="status">Загружаем договоры…</p>
   if (query.error) return <p className="panel-foot" role="alert">{apiMessage(query.error)}</p>
   const contracts = query.data ?? []
-  if (!contracts.length) return <Empty title="Нет договора на тепло" description="Для загрузки нужен договор отопления выбранного отделения." />
+  if (!contracts.length) return <Empty title="Нет договора на тепло" description="Для этого отделения пока нельзя загрузить ведомость." />
   const contract = selected || (contracts.length === 1 ? contracts[0].id : '')
   return <div className="heat-import-controls"><div className="filters">
     <label className="field-control">Договор отопления<select value={contract} onChange={e => setSelected(e.target.value)}>
@@ -129,7 +129,7 @@ function ContractImport({ api, officeId }: { api: Api; officeId: string }) {
 }
 
 function OfficeSelection({ api }: { api: Api }) {
-  const [office, setOffice] = useState<OfficeRecord | null>(null)
+  const [office, setOffice] = useState<OfficeDirectoryEntry | null>(null)
   const regions = useApiQuery(useCallback((signal: AbortSignal) => listAll<NamedRecord>(api, '/regions', signal), [api]))
   if (!regions) return <p role="status">Загружаем регионы…</p>
   if (regions.error) return <p role="alert">{apiMessage(regions.error)}</p>

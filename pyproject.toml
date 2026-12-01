@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.121,<1",
     "psycopg[binary]>=3.2,<4",
     "sqlalchemy>=2.0,<2.1",
+    "typst==0.15.2",
     "uvicorn>=0.34,<1",
 ]
 

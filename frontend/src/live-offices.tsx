@@ -1,3 +1,4 @@
+import { CreateReport } from './Reports'
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
@@ -43,7 +44,7 @@ export function OfficeRegistry({ api, session }: { api: Api; session: Session })
   const page = usePages(visible, [region, type, search, status, resource, month])
   const scoped = session.role === 'regional_manager'
   return <>
-    <PageTitle title="Отделения" context={scoped ? names.get(session.region_id ?? '') ?? 'Ваш регион' : 'Реестр почтовых отделений'}>{status && <AnalysisFilters filters={filters} />}</PageTitle>
+    <PageTitle title="Отделения" context={scoped ? names.get(session.region_id ?? '') ?? 'Ваш регион' : undefined}>{status && <AnalysisFilters filters={filters} />}</PageTitle>
     <section className="panel directory">
       <OfficeFilters {...{ regions, region, type, search, setRegion, setType, setSearch }} types={typeQuery?.data ?? []} locked={scoped}
         extra={<label className="field-control">Статус за месяц<StatusFilter value={status} change={setStatus} /></label>}
@@ -52,7 +53,7 @@ export function OfficeRegistry({ api, session }: { api: Api; session: Session })
       <div className="directory-list" aria-label="Список отделений" tabIndex={0}>
         {!result || !!status && (pending || !assessment) ? <p className="panel-foot" role="status">Загружаем отделения…</p>
           : result.error || status && assessment?.error ? <p className="panel-foot" role="alert">{apiMessage(result.error ?? assessment?.error)}</p>
-          : !offices.length ? <Empty title="Отделений пока нет" description="Отделения появятся здесь, когда администратор добавит их в реестр." />
+          : !offices.length ? <Empty title="Отделений пока нет" description="Проверьте выбранный регион." />
           : !visible.length ? <Empty title="Отделения не найдены" description="Измените фильтры или строку поиска." />
           : <table className="data-table"><thead><tr><th>Отделение</th><th>Регион</th><th>Адрес</th></tr></thead><tbody>
             {page.rows.map((office) => <tr key={office.id}><td><AppLink to={officeUrl(office.id)} query={status ? { period: month, resource } : undefined}>{office.name}</AppLink></td><td>{names.get(office.region_id) ?? '—'}</td><td>{office.address}</td></tr>)}
@@ -177,6 +178,8 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
     <PageTitle title={office.name} context={office.address}>
       {tab === 'analysis' && <AnalysisFilters filters={filters} />}
       {tab === 'heat-supply' && <div className="filters live-filters"><MonthFields month={filters.month} onChange={v => filters.update('period', v)} /></div>}
+      {(tab === 'heat-supply' || tab === 'analysis' && !filters.pending) && <CreateReport key={[tab, filters.month, filters.resource].join('/')} api={api}
+        officeId={officeId} month={filters.month} resource={filters.resource} heat={tab === 'heat-supply'} />}
       {canAssign && tab !== 'heat-supply' && <button className="button button-primary" onClick={() => setAction({ reason: '', instructions: '' })}>Назначить инженера</button>}
     </PageTitle>
     <div className="section-tabs" aria-label="Раздел карточки">
@@ -198,47 +201,33 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
 
 export function LiveComparison({ api, regionId }: { api: Api; regionId?: string }) {
   const registry = useApiQuery(useCallback((signal: AbortSignal) => listAll<NamedRecord>(api, '/regions', signal), [api]))
-  const [firstRecord, setFirst] = useState<OfficeRecord | null>(null)
-  const [secondRecord, setSecond] = useState<OfficeRecord | null>(null)
+  const [firstRecord, setFirst] = useState<OfficeDirectoryEntry | null>(null)
+  const [secondRecord, setSecond] = useState<OfficeDirectoryEntry | null>(null)
   const first = firstRecord?.id ?? ''
   const second = secondRecord?.id ?? ''
-  const [mode, setMode] = useState<'offices' | 'months'>('offices')
-  const [selectedOtherMonth, setOtherMonth] = useState('')
   const filters = useAnalysisFilters(api, first || undefined)
   const regions = registry?.data ?? []
-  const earlier = filters.availableMonths.filter((month) => month < filters.month).at(-1)
-  const otherMonth = selectedOtherMonth || earlier || filters.availableMonths.find((month) => month > filters.month) || filters.month
-  const secondOffice = mode === 'months' ? first : second
-  const secondMonth = mode === 'months' ? otherMonth : filters.month
-  const same = first === secondOffice && filters.month === secondMonth
-  const active = !!first && !!secondOffice && !same && !filters.pending
+  const active = !!first && !!second && first !== second && !filters.pending
   const load = useCallback((signal: AbortSignal) => active ? Promise.all([
     loadPeriod(api, first, filters.resource, filters.month, signal),
-    loadPeriod(api, secondOffice, filters.resource, secondMonth, signal),
-  ]) : Promise.resolve(null), [active, api, first, filters.resource, filters.month, secondOffice, secondMonth])
+    loadPeriod(api, second, filters.resource, filters.month, signal),
+  ]) : Promise.resolve(null), [active, api, first, second, filters.resource, filters.month])
   const comparison = useApiQuery(load)
-  const backwards = mode === 'months' && secondMonth < filters.month
 
   return <>
-    <PageTitle title="Сравнение" />
-    <div className="section-tabs" aria-label="Вид сравнения">
-      <button aria-pressed={mode === 'offices'} onClick={() => setMode('offices')}>По отделениям</button>
-      <button aria-pressed={mode === 'months'} onClick={() => setMode('months')}>По месяцам</button>
-    </div>
+    <PageTitle title="Сравнение отделений" />
     <section className="panel panel-body comparison-controls">
       {registry?.error ? <p role="alert">{apiMessage(registry.error)}</p> : !registry ? <p role="status">Загружаем отделения…</p>
         : !regions.length ? <p>В реестре пока нет регионов.</p>
-          : <><div className="compare-pickers"><OfficePicker api={api} label={mode === 'offices' ? 'Первое отделение' : 'Отделение'} regions={regions}
+          : <><div className="compare-pickers"><OfficePicker api={api} label="Первое отделение" regions={regions}
               lockedRegion={regionId} office={firstRecord} change={setFirst} />
-            {mode === 'offices' && <OfficePicker api={api} label="Второе отделение" regions={regions}
-              lockedRegion={regionId} office={secondRecord} change={setSecond} />}</div>
+            <OfficePicker api={api} label="Второе отделение" regions={regions}
+              lockedRegion={regionId} office={secondRecord} change={setSecond} /></div>
           <AnalysisFilters filters={filters} />
-          {mode === 'months' && <div className="filters live-filters"><MonthFields month={otherMonth} onChange={setOtherMonth} label="сравнения" /></div>}
-          {first && secondOffice && same && <p>Выберите разные {mode === 'months' ? 'месяцы' : 'отделения'}.</p>}</>}
+          {first && first === second && <p>Выберите два разных отделения.</p>}</>}
     </section>
-    {active && firstRecord && secondRecord && mode === 'offices' && <ComparisonHistory {...{ api, first: firstRecord, second: secondRecord, resource: filters.resource, month: filters.month }} />}
-    {active && (comparison?.data ? <PeriodComparison results={backwards ? [...comparison.data].reverse() : comparison.data} chronological={mode === 'months'} labels={mode === 'months'
-      ? (backwards ? [secondMonth, filters.month] : [filters.month, secondMonth]).map(monthLabel) : [firstRecord!.name, secondRecord!.name]}
-      resource={filters.resource} title="Показатели рядом" /> : <p role="status">Загружаем данные для сравнения…</p>)}
+    {active && firstRecord && secondRecord && <ComparisonHistory {...{ api, first: firstRecord, second: secondRecord, resource: filters.resource, month: filters.month }} />}
+    {active && (comparison?.data ? <PeriodComparison results={comparison.data} labels={[firstRecord!.name, secondRecord!.name]}
+      resource={filters.resource} title="Показатели отделений" /> : <p role="status">Загружаем показатели…</p>)}
   </>
 }

@@ -53,15 +53,13 @@ export function enableWheelZoom(map: L.Map) {
     const delta = event.deltaY * unit
     if (now - lastEvent > 180 || Math.sign(delta) !== Math.sign(accumulated)) accumulated = 0
     lastEvent = now
-    if (now - lastStep < 250) return
+    if (now - lastStep < 185) return
     accumulated += delta
-    if (Math.abs(accumulated) < 64) return
-    const zoom = map.getZoom() - Math.sign(accumulated) * 0.5
+    if (Math.abs(accumulated) < 56) return
+    const zoom = map.getZoom() - Math.sign(accumulated) * 0.75
     accumulated = 0
     lastStep = now
-    if (zoom >= map.getMinZoom() && zoom <= map.getMaxZoom()) {
-      map.setZoomAround(map.mouseEventToContainerPoint(event), zoom, { animate: false })
-    }
+    map.setZoomAround(map.mouseEventToContainerPoint(event), Math.max(map.getMinZoom(), Math.min(zoom, map.getMaxZoom())), { animate: false })
   }
   element.addEventListener('wheel', wheel, { passive: false })
   return () => element.removeEventListener('wheel', wheel)
