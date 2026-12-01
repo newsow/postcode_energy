@@ -6,4 +6,8 @@ RUN uv sync --locked --no-dev
 COPY alembic.ini ./
 COPY migrations migrations
 COPY app app
+COPY ds/card-handoff ds/card-handoff
+COPY ds/expanded/handoff ds/expanded/handoff
+COPY ds/expanded/offices.json ds/expanded/offices.json
+COPY frontend/public/examples frontend/public/examples
 ENV PATH="/srv/.venv/bin:$PATH"

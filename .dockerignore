@@ -1,5 +1,7 @@
 .git
 .env
+**/.env
+**/.env.*
 .venv
 **/__pycache__
 .pytest_cache
@@ -8,3 +10,7 @@
 .aws
 **/node_modules
 **/dist
+**/test-results
+**/playwright-report
+docs
+FRONTEND_HANDOFF.md

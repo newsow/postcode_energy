@@ -6,12 +6,13 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postcode_energy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 2s
       timeout: 3s
       retries: 15
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
   api:
     build: .
     environment:
@@ -20,11 +21,39 @@ services:
       PGUSER: ${POSTGRES_USER:-postcode_energy}
       PGPASSWORD: ${POSTGRES_PASSWORD:-local-development-only}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      POSTCODE_DEMO: ${POSTCODE_DEMO:-1}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-ec", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    command:
+      - sh
+      - -ec
+      - |
+        alembic upgrade head
+        if [ "$$POSTCODE_DEMO" = "1" ]; then python -m app.local_demo; fi
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
 volumes:
   postgres_data:
