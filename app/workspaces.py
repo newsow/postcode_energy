@@ -2,10 +2,10 @@
 
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StringConstraints, field_validator
 from sqlalchemy import and_, delete, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -25,17 +25,46 @@ class Access(Input):
     region_id: Id | None = None
 
 
-class AccountNew(Access):
+class EmployeeProfile(Input):
+    full_name: Name | None = None
+    job_title: Name | None = None
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=254,
+                                           pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")] | None = None
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=32,
+                                           pattern=r"^\+?[0-9(][0-9() -]*$")] | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, phone):
+        if phone is not None and not 3 <= sum(c.isdigit() for c in phone) <= 15:
+            raise ValueError("Expected 3 to 15 digits in the telephone number")
+        return phone
+
+
+class AccountNew(Access, EmployeeProfile):
     login: Name = Field(max_length=80)
     password: str = Field(min_length=12, max_length=256)
 
 
-class Account(Access):
+class Employee(EmployeeProfile):
     id: Id
     login: str
+    role: Role
 
 
-account_columns = (users.c.id, users.c.login, users.c.role, users.c.office_id, users.c.region_id)
+class Account(Access, Employee):
+    pass
+
+
+class Assignee(Input):
+    id: Id
+    login: str
+    full_name: str | None
+
+
+profile_columns = tuple(users.c[key] for key in EmployeeProfile.model_fields)
+employee_columns = (users.c.id, users.c.login, users.c.role, *profile_columns)
+account_columns = (*employee_columns, users.c.office_id, users.c.region_id)
 
 
 @router.get("/accounts")
@@ -58,7 +87,8 @@ def access_values(body):
 
 @router.post("/accounts", status_code=201)
 def create_account(body: AccountNew, db: Db, user: Admin) -> Account:
-    row = add(db, users, dict(access_values(body), login=body.login, password_hash=hasher.hash(body.password)))
+    row = add(db, users, {**access_values(body), **body.model_dump(include=set(EmployeeProfile.model_fields)),
+                          "login": body.login, "password_hash": hasher.hash(body.password)})
     return {column.name: row[column.name] for column in account_columns}
 
 
@@ -69,6 +99,26 @@ def edit_access(account_id: Id, body: Access, db: Db, user: Admin) -> Account:
     row = change(db, users, account_id, access_values(body))
     db.execute(delete(sessions).where(sessions.c.user_id == account_id))
     return {column.name: row[column.name] for column in account_columns}
+
+
+@router.patch("/accounts/{account_id}/profile")
+def edit_profile(account_id: Id, body: EmployeeProfile, db: Db, user: Admin) -> Account:
+    values = body.model_dump(exclude_unset=True)
+    if values:
+        row = change(db, users, account_id, values)
+        return {column.name: row[column.name] for column in account_columns}
+    return get_row(db, select(*account_columns).where(users.c.id == account_id))
+
+
+@router.get("/offices/{office_id}/employees")
+def office_employees(office_id: Id, db: Db, user: User, limit: Limit = 50, offset: Offset = 0) -> list[Employee]:
+    if user["role"] not in {"admin", "network_manager", "regional_manager", "office_manager"}:
+        raise HTTPException(403, "Manager or administrator required")
+    office_row(db, user, office_id)
+    query = select(*employee_columns).where(users.c.office_id == office_id).order_by(
+        users.c.full_name.nulls_last(), users.c.login,
+    )
+    return db.execute(query.limit(limit).offset(offset)).mappings().all()
 
 
 class OfficeField(Named):
@@ -141,6 +191,7 @@ class WorkTask(TaskInput):
     address: str
     timezone: str
     assignee: str
+    assignee_name: str | None
 
 
 class CompletedTask(WorkTask):
@@ -153,14 +204,14 @@ def manager_only(user):
 
 
 def engineers_query(office):
-    return select(users.c.id, users.c.login).where(
+    return select(users.c.id, users.c.login, users.c.full_name).where(
         users.c.role == "engineer",
         (users.c.region_id == office["region_id"]) | (users.c.office_id == office["id"]),
     )
 
 
 @router.get("/offices/{office_id}/available-engineers")
-def available_engineers(office_id: Id, db: Db, user: User) -> list[dict[str, str]]:
+def available_engineers(office_id: Id, db: Db, user: User) -> list[Assignee]:
     """Engineers available to a network, regional or office manager for this office."""
     manager_only(user)
     office = office_row(db, user, office_id)
@@ -168,11 +219,11 @@ def available_engineers(office_id: Id, db: Db, user: User) -> list[dict[str, str
 
 
 def operators_query(office):
-    return select(users.c.id, users.c.login).where(users.c.role == "operator", users.c.office_id == office["id"])
+    return select(users.c.id, users.c.login, users.c.full_name).where(users.c.role == "operator", users.c.office_id == office["id"])
 
 
 @router.get("/offices/{office_id}/available-operators")
-def available_operators(office_id: Id, db: Db, user: User) -> list[dict[str, str]]:
+def available_operators(office_id: Id, db: Db, user: User) -> list[Assignee]:
     manager_only(user)
     office = office_row(db, user, office_id)
     return db.execute(operators_query(office).order_by(users.c.login)).mappings().all()
@@ -183,7 +234,7 @@ task_query = select(
     maintenance_tasks.c.kind, maintenance_tasks.c.title, maintenance_tasks.c.reason,
     maintenance_tasks.c.instructions, maintenance_tasks.c.due_at, maintenance_tasks.c.status,
     maintenance_tasks.c.result, offices.c.name.label("office_name"), offices.c.address, offices.c.timezone,
-    users.c.login.label("assignee"),
+    users.c.login.label("assignee"), users.c.full_name.label("assignee_name"),
 ).select_from(maintenance_tasks.join(offices).join(users, maintenance_tasks.c.assignee_id == users.c.id)
 ).where(and_(maintenance_tasks.c.title.is_not(None), maintenance_tasks.c.reason.is_not(None),
             maintenance_tasks.c.instructions.is_not(None)))

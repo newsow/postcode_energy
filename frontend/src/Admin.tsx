@@ -1,7 +1,8 @@
+import { OfficeEmployees } from './OfficeEmployees'
 import { useCallback, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { accountRoles, ApiError, apiMessage, listAll, officeTime, officeUrl, unitLabel, useApiQuery } from './backend'
-import type { Account, Api, FieldDefinition, FieldValues, NamedRecord, OfficeDirectoryEntry, OfficeRecord } from './backend'
+import type { Account, Api, EmployeeProfile, FieldDefinition, FieldValues, NamedRecord, OfficeDirectoryEntry, OfficeRecord } from './backend'
 import { matchesOffice, OfficeFilters, OfficePicker } from './OfficePicker'
 import { matchesWords, usePages } from './list-search'
 import { resources } from './format'
@@ -30,8 +31,26 @@ function AdminForm({ title, onClose, onSave, children, disabled = false, submit 
 const post = (api: Api, path: string, payload: Record<string, unknown>, method = 'POST') =>
   api(path, { method, body: JSON.stringify(payload) })
 
+const contactFields = ['full_name', 'job_title', 'email', 'phone'] as const
+function ContactFields({ profile }: { profile?: EmployeeProfile }) {
+  return <fieldset className="employee-fields"><legend>Данные сотрудника</legend>
+    <label>ФИО<input name="full_name" maxLength={200} defaultValue={profile?.full_name ?? ''} /></label>
+    <label>Должность<input name="job_title" maxLength={200} defaultValue={profile?.job_title ?? ''} /></label>
+    <label>Рабочая почта<input type="email" name="email" maxLength={254} defaultValue={profile?.email ?? ''} /></label>
+    <label>Рабочий телефон<input type="tel" name="phone" maxLength={32} placeholder="+7 495 123-45-67" defaultValue={profile?.phone ?? ''} /></label>
+  </fieldset>
+}
+
+function contactValues(values: FormData, profile?: EmployeeProfile) {
+  return Object.fromEntries(contactFields.flatMap(key => {
+    const value = String(values.get(key) ?? '').trim() || null
+    return value === (profile?.[key] ?? null) ? [] : [[key, value]]
+  }))
+}
+
 export function AdminAccounts({ api }: { api: Api }) {
   const [editing, setEditing] = useState<Account | 'new' | null>(null)
+  const [profile, setProfile] = useState<Account | null>(null)
   const [role, setRole] = useState<Account['role']>('operator')
   const [version, setVersion] = useState(0)
   const [loginFilter, setLoginFilter] = useState('')
@@ -60,7 +79,7 @@ export function AdminAccounts({ api }: { api: Api }) {
       (office?.region_id || account.region_id) && 'region/' + (office?.region_id || account.region_id),
       !account.office_id && !account.region_id && 'system']
     return (!roleFilter || roleFilter === account.role) && (!scopeFilter || scopes.includes(scopeFilter))
-      && matchesWords(needle, account.login, accountRoles[account.role], office?.name, office?.postal_code, office?.address, regionNames.get(office?.region_id ?? account.region_id ?? ''))
+      && matchesWords(needle, account.login, account.full_name, account.job_title, account.email, account.phone, accountRoles[account.role], office?.name, office?.postal_code, office?.address, regionNames.get(office?.region_id ?? account.region_id ?? ''))
   })
   const page = usePages(visible, [loginFilter, roleFilter, scopeFilter])
   const officeRole = role === 'operator' || role === 'office_manager'
@@ -71,7 +90,7 @@ export function AdminAccounts({ api }: { api: Api }) {
     if (officeRole && !selectedOffice) return
     const scope = { role, office_id: officeRole ? selectedOffice?.id : null, region_id: regionRole ? values.get('region_id') : null }
     if (existing) await post(api, '/accounts/' + existing.id, scope, 'PATCH')
-    else await post(api, '/accounts', { ...scope, login: values.get('login'), password: values.get('password') })
+    else await post(api, '/accounts', { ...scope, ...contactValues(values), login: values.get('login'), password: values.get('password') })
     setVersion((value) => value + 1)
   }
 
@@ -81,7 +100,7 @@ export function AdminAccounts({ api }: { api: Api }) {
     </PageTitle>
     <section className="panel"><PanelHeading title="Пользователи" end={<span className="panel-context">{visible.length} из {accounts.length}</span>} />
       <div className="directory-filters office-filters">
-        <label className="field-control">Поиск пользователей<input placeholder="Логин, роль или отделение" type="search" value={loginFilter} onChange={e => setLoginFilter(e.target.value)} /></label>
+        <label className="field-control">Поиск пользователей<input placeholder="ФИО, логин, телефон или отделение" type="search" value={loginFilter} onChange={e => setLoginFilter(e.target.value)} /></label>
         <label className="field-control">Роль<select value={roleFilter} onChange={e => setRoleFilter(e.target.value)}><option value="">Все роли</option>
           {Object.entries(accountRoles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
         <label className="field-control">Область доступа<select value={scopeFilter} onChange={e => setScopeFilter(e.target.value)}><option value="">Все области</option>
@@ -91,13 +110,23 @@ export function AdminAccounts({ api }: { api: Api }) {
         {(loginFilter || roleFilter || scopeFilter) && <button className="button" onClick={() => { setLoginFilter(''); setRoleFilter(''); setScopeFilter('') }}>Сбросить</button>}
       </div>
       {!result ? <p className="panel-foot" role="status">Загружаем пользователей…</p> : result.error ? <p className="panel-foot" role="alert">{apiMessage(result.error)}</p>
-        : !visible.length ? <p className="panel-foot" role="status">Пользователи не найдены</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Логин</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
-          <tbody>{page.rows.map((account) => <tr key={account.id}><td>{account.login}</td><td>{accountRoles[account.role]}</td>
+        : !visible.length ? <p className="panel-foot" role="status">Пользователи не найдены</p> : <div className="table-scroll"><table className="data-table"><thead><tr><th>Сотрудник</th><th>Роль</th><th>Доступ</th><th>Действие</th></tr></thead>
+          <tbody>{page.rows.map((account) => <tr key={account.id}><td><button className="calendar-task-link" onClick={() => setProfile(account)}>{account.full_name ?? account.login}</button>
+              {account.full_name && <small className="table-address">{account.login}</small>}</td><td>{accountRoles[account.role]}
+              {account.job_title && <small className="table-address">{account.job_title}</small>}</td>
             <td>{scopedOffice.get(account.office_id ?? '')?.name ?? regionNames.get(account.region_id ?? '') ?? (account.office_id || account.region_id ? 'Нет записи в реестре' : 'Вся система')}</td><td><button className="button" onClick={() => { setSelectedOffice(scopedOffice.get(account.office_id ?? '') ?? null); setRole(account.role); setEditing(account) }}>Изменить доступ</button></td></tr>)}</tbody></table></div>}
       {page.controls}
     </section>
+    {profile && <AdminForm title={'Карточка сотрудника · ' + profile.login} onClose={() => setProfile(null)} onSave={async values => {
+      const changes = contactValues(values, profile)
+      if (Object.keys(changes).length) {
+        await post(api, '/accounts/' + encodeURIComponent(profile.id) + '/profile', changes, 'PATCH')
+        setVersion(v => v + 1)
+      }
+    }}><ContactFields profile={profile} /></AdminForm>}
     {editing && <AdminForm title={existing ? `Доступ · ${existing.login}` : 'Новый пользователь'} onClose={() => setEditing(null)} onSave={save} disabled={officeRole && !selectedOffice}>
       {!existing && <><label>Логин<input name="login" maxLength={80} required /></label><label>Пароль<input name="password" type="password" minLength={12} maxLength={256} autoComplete="new-password" required /></label></>}
+      {!existing && <ContactFields />}
       <label>Роль<select name="role" value={role} onChange={(event) => setRole(event.target.value as Account['role'])}>
         {Object.entries(accountRoles).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
       {officeRole && <OfficePicker api={api} label="Отделение" regions={regions} office={selectedOffice} change={setSelectedOffice} />}
@@ -189,6 +218,7 @@ function OfficeSettings({ api, office, close }: { api: Api; office: OfficeRecord
           {!definitions.length && <p>Чтобы добавить свои сведения в паспорт, сначала создайте поля паспорта.</p>}
         </div>}
     </section>
+    <OfficeEmployees api={api} officeId={profile.id} />
     <section className="panel"><PanelHeading title="Счётчики" end={<button className="button" disabled={!resources.length} onClick={() => { setStatus(''); setResource(resources[0]?.id ?? ''); setMode('meter') }}>Добавить счётчик</button>} />
       {!meters.length ? <p className="panel-foot">{resources.length ? 'Счётчиков пока нет. Они нужны оператору для ввода показаний.' : 'Сначала добавьте ресурс в справочник.'}</p>
         : <ul className="admin-meter-list">{meters.map((meter) => <li key={meter.id}>{meter.serial_number}</li>)}</ul>}</section>

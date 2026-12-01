@@ -92,7 +92,7 @@ function MonthlyReport({ report, office, assign }: { report: SupplyReport; offic
           assign(reason, instructions)
         })} />
       </Dialog> : <DayDetail day={selected} office={office} assign={assign} />)}
-      <section className="panel supply-trend"><PanelHeading title="Температура подачи" subtitle={monthLabel(report.month.slice(0, 7)) + ' · °C'} />
+      <section className="panel supply-trend"><PanelHeading title="Температура подачи по дням" subtitle={monthLabel(report.month.slice(0, 7)) + ' · °C'} />
         <HeatChart days={report.days} selected={selectedDate} select={selectDay} />
       </section>
     </div>

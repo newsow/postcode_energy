@@ -184,7 +184,14 @@ export const officeUrl = (id: string) => `/offices/${encodeURIComponent(id)}`
 export interface AnalysisPeriod { resource: string; start: string; end: string }
 export interface FieldDefinition extends NamedRecord { kind: 'text' | 'number' | 'date' }
 export type FieldValues = Record<string, string | number>
-export interface Account { id: string; login: string; role: Session['role']; region_id: string | null; office_id: string | null }
+export interface EmployeeProfile {
+  full_name: string | null
+  job_title: string | null
+  email: string | null
+  phone: string | null
+}
+export interface Employee extends EmployeeProfile { id: string; login: string; role: Session['role'] }
+export interface Account extends Employee { region_id: string | null; office_id: string | null }
 export const workKinds = { inspection: 'Осмотр отделения', meter_check: 'Проверка счётчика', maintenance: 'Обслуживание оборудования' } as const
 export interface WorkTask {
   id: string
@@ -199,6 +206,7 @@ export interface WorkTask {
   instructions: string
   assignee_id: string
   assignee: string
+  assignee_name: string | null
   status: string
   result: string | null
 }

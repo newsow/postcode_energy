@@ -67,6 +67,8 @@ network_monitoring_cache = Table(
 )
 users = Table(
     "users", metadata, identifier(), Column("login", String(80), nullable=False, unique=True),
+    Column("full_name", String(200)), Column("job_title", String(200)),
+    Column("email", String(254)), Column("phone", String(32)),
     Column("password_hash", Text, nullable=False), Column("role", String(24), nullable=False),
     ref("office_id", "offices", nullable=True), ref("region_id", "regions", nullable=True),
     CheckConstraint(
@@ -226,3 +228,15 @@ reports = Table(
     Column("payload", JSONB, nullable=False),
 )
 Index("ix_reports_office_created", reports.c.office_id, reports.c.created_at)
+
+management_orders = Table(
+    "management_orders", metadata, identifier(), ref("issuer_id", "users"), ref("assignee_id", "users"),
+    ref("region_id", "regions"), ref("office_id", "offices", nullable=True), ref("parent_id", "management_orders", nullable=True),
+    Column("title", String(200), nullable=False), Column("instruction", Text, nullable=False), Column("due_on", Date, nullable=False),
+    Column("status", String(16), nullable=False, server_default="assigned"), Column("reply", Text),
+    Column("created_at", timestamp, nullable=False, server_default=text("now()")),
+    Column("completed_at", timestamp), Column("reminded_at", timestamp),
+    CheckConstraint("status IN ('assigned', 'in_progress', 'completed')", name="management_order_status"),
+)
+for field in ("region_id", "office_id", "assignee_id", "parent_id"):
+    Index("ix_management_orders_" + field, management_orders.c[field])

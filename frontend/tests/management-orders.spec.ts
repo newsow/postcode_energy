@@ -1,0 +1,78 @@
+import { expect, test, type Page } from '@playwright/test'
+import { app } from './fixtures'
+
+test('Сеть выдаёт поручение, регион поручает отделению, ответ виден по цепочке', async ({ browser }) => {
+  type Role = 'network_manager' | 'regional_manager' | 'office_manager'
+  type Assignment = { id: string; title: string; instruction: string; due_on: string; assignee_id: Role; issuer_id: Role;
+    parent_id: string | null; status: string; reply: string | null; reminded_at: string | null; completed_at: string | null }
+  const names = { regional_manager: 'Руководитель региона', office_manager: 'Руководитель отделения', network_manager: 'Руководитель сети' }
+  const orders: Assignment[] = []
+  async function enter(role: Role) {
+    const page = await browser.newPage()
+    await app(page, role, (path, params, method, body) => {
+      const rowView = (row: Assignment) => ({
+        ...row, assignee_name: names[row.assignee_id], issuer_name: names[row.issuer_id],
+        region_id: 'rt', region_name: 'Татарстан', office_id: row.assignee_id === 'office_manager' ? 'office-0' : null,
+        office_name: row.assignee_id === 'office_manager' ? 'Казань 0' : null,
+        can_reply: row.assignee_id === role && row.status !== 'completed', can_delegate: row.assignee_id === role && role === 'regional_manager' && row.status !== 'completed',
+        can_remind: row.issuer_id === role && row.status !== 'completed',
+      })
+      if (path === '/management-recipients') return { json: (role === 'network_manager' ? ['regional_manager', 'office_manager'] as const : ['office_manager'] as const)
+        .map(id => ({ id, name: names[id], role: id, office_name: id === 'office_manager' ? 'Казань 0' : null })) }
+      if (path === '/management-orders' && method === 'POST') {
+        const row = { ...(body as Assignment), id: String(orders.length + 1), status: 'assigned', issuer_id: role, reply: null, reminded_at: null, completed_at: null }
+        orders.push(row)
+        return { status: 201, json: rowView(row) }
+      }
+      if (path === '/management-orders') return { json: orders.filter(row =>
+        (role !== 'office_manager' || row.assignee_id === role) &&
+        (!params.searchParams.has('parent_id') || row.parent_id === params.searchParams.get('parent_id'))).map(rowView) }
+      if (path.startsWith('/management-orders/')) {
+        const row = orders.find(item => item.id === path.split('/').pop())!
+        if (method === 'PATCH') {
+          const action = body as { action: string; reply?: string }
+          if (action.action === 'remind') row.reminded_at = new Date().toISOString()
+          if (action.action === 'complete') { row.status = 'completed'; row.reply = action.reply!; row.completed_at = new Date().toISOString() }
+          if (action.action === 'start') row.status = 'in_progress'
+        }
+        return { json: rowView(row) }
+      }
+    })
+    await page.goto('/instructions')
+    return page
+  }
+  async function send(page: Page, recipient: Role, title: string) {
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Кому поручить').selectOption(recipient)
+    await dialog.getByLabel('Тема').fill(title)
+    await dialog.getByLabel('Что сделать').fill('Сверить итог с ведомостью.')
+    await dialog.getByLabel('Срок исполнения').fill('2026-12-03')
+    await dialog.getByRole('button', { name: 'Выдать поручение' }).click()
+    await expect(page.getByRole('dialog', { name: title })).toBeVisible()
+  }
+  const chief = await enter('network_manager')
+  await chief.getByRole('button', { name: 'Новое поручение' }).click()
+  await chief.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('rt')
+  await expect(chief.getByLabel('Кому поручить').locator('option[value="office_manager"]')).toBeAttached()
+  await send(chief, 'regional_manager', 'Сверка по региону')
+  await chief.getByRole('button', { name: 'Напомнить' }).click()
+  await expect(chief.getByRole('dialog')).toContainText('Последнее напоминание')
+  const regional = await enter('regional_manager')
+  await regional.getByRole('button', { name: 'Сверка по региону' }).click()
+  await regional.getByRole('button', { name: 'Взять в работу' }).click()
+  await expect(regional.getByRole('dialog')).toContainText('В работе')
+  await regional.getByRole('button', { name: 'Поручить отделению' }).click()
+  await send(regional, 'office_manager', 'Сверка по отделению')
+  const office = await enter('office_manager')
+  await office.getByRole('button', { name: 'Сверка по отделению' }).click()
+  await expect(office.getByRole('link', { name: 'Открыть отделение' })).toHaveAttribute('href', '/offices/office-0')
+  await expect(office.getByRole('button', { name: 'Завершить с ответом' })).toBeDisabled()
+  await office.getByLabel('Ответ по поручению').fill('Ведомость сверена.')
+  await office.getByRole('button', { name: 'Завершить с ответом' }).click()
+  await expect(office.getByRole('dialog')).toContainText('Ведомость сверена.')
+  await chief.reload()
+  await chief.getByRole('button', { name: /Сверка по отделению · Казань/ }).click()
+  await expect(chief.getByRole('dialog')).toContainText('Ведомость сверена.')
+  await expect(chief.getByRole('button', { name: 'Напомнить' })).toHaveCount(0)
+  await Promise.all([chief, regional, office].map(p => p.close()))
+})

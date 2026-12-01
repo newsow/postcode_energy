@@ -1,3 +1,4 @@
+import { OfficeEmployees } from './OfficeEmployees'
 import { CreateReport } from './Reports'
 import { useCallback, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -71,7 +72,7 @@ function AssignWork({ api, office, initial, close, saved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const localCheck = initial.assigneeRole === 'operator'
-  const load = useCallback((signal: AbortSignal) => api<{ id: string; login: string }[]>(
+  const load = useCallback((signal: AbortSignal) => api<{ id: string; login: string; full_name: string | null }[]>(
     officeUrl(office.id) + (localCheck ? '/available-operators' : '/available-engineers'), { signal }), [api, office.id, localCheck])
   const query = useApiQuery(load)
   const engineers = query?.data ?? []
@@ -97,7 +98,7 @@ function AssignWork({ api, office, initial, close, saved }: {
           .map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
         <label>Название<input name="title" defaultValue={initial.title ?? (initial.instructions ? 'Проверка по аналитике' : '')} maxLength={200} required /></label>
         <label>{localCheck ? 'Сотрудник отделения' : 'Инженер'}<select name="assignee_id" defaultValue={engineers.length === 1 ? engineers[0].id : ''} required>
-          <option value="" disabled>Выберите исполнителя</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.login}</option>)}</select></label>
+          <option value="" disabled>Выберите исполнителя</option>{engineers.map((person) => <option key={person.id} value={person.id}>{person.full_name ? person.full_name + ' · ' + person.login : person.login}</option>)}</select></label>
         <label>Дата и время в отделении<input name="due_at" type="datetime-local" required /></label>
         <label>Причина<input name="reason" defaultValue={initial.reason} maxLength={1000} required /></label>
         <label>Что проверить<textarea name="instructions" defaultValue={initial.instructions} maxLength={1000} rows={3} required /></label>
@@ -131,10 +132,10 @@ function OfficePassport({ office, api }: { office: OfficeRecord; api: Api }) {
     ['Размещение', ({ detached: 'Отдельно стоящее', embedded: 'Встроенное помещение' }[office.placement_type ?? ''] ?? office.placement_type)],
     ...definitions.map((field) => [field.name, values[field.id]]),
   ] as const
-  return <section className="panel"><PanelHeading title="Сведения об отделении" />
+  return <><section className="panel"><PanelHeading title="Сведения об отделении" />
     {!!query?.error && <p className="panel-foot" role="alert">Дополнительные поля не удалось загрузить.</p>}
     <dl className="passport-fields">{fields.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value ?? 'Не заполнено'}</dd></div>)}</dl>
-  </section>
+  </section><OfficeEmployees api={api} officeId={office.id} /></>
 }
 
 export function LiveOffice({ api, session }: { api: Api; session: Session }) {

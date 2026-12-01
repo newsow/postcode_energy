@@ -1,3 +1,4 @@
+import { ManagementOrders } from './ManagementOrders'
 import { Reports } from './Reports'
 import { SupplierOverview } from './SupplierOverview'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -18,10 +19,10 @@ const sessionKey = 'postcode-energy.session.v1'
 
 const navigation: Record<Session['role'], { label: string; path: string }[]> = {
   admin: [{ label: 'Доступы', path: '/access' }, { label: 'Карточки отделений', path: '/settings' }, { label: 'Поставка тепла', path: '/heat-import' }],
-  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }],
+  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
   regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
-    { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }],
-  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }],
+    { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
+  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
   operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Поставка тепла', path: '/heat-import' }, { label: 'Работы', path: '/calendar' }],
   engineer: [{ label: 'Календарь', path: '/calendar' }],
 }
@@ -91,6 +92,7 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
       ]} />}
       <Routes>
         <Route path="/suppliers" element={network || regional && session.region_id ? <SupplierOverview api={api} ownRegion={regional ? session.region_id! : undefined} /> : redirect} />
+        <Route path="/instructions" element={network || regional || officeManager ? <ManagementOrders api={api} session={session} /> : redirect} />
         <Route path="/reports" element={<Reports api={api} assignee={engineer || operator} />} />
         <Route path="/budget" element={network || regional || officeManager ? <BudgetView api={api} session={session} /> : redirect} />
         <Route path="/" element={network ? <MonitoringView api={api} /> : redirect} />
@@ -146,7 +148,7 @@ export default function App() {
   if (pathname === '/login') {
     const manager = ['network_manager', 'regional_manager', 'office_manager'].includes(session.role)
     const previous = typeof state?.from === 'string' ? state.from : ''
-    const allowed = /^\/reports(?:\?|$)/.test(previous) || manager && /^\/(?:offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(previous)
+    const allowed = /^\/reports(?:\?|$)/.test(previous) || manager && /^\/(?:instructions(?:\?|$)|offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(previous)
     const from = allowed ? previous : navigation[session.role][0].path
     return <Navigate replace to={from} />
   }

@@ -139,7 +139,7 @@ function Calendar({ tasks, waiting, error, isAssignee, onComplete }: {
         <div><dt>Вид работы</dt><dd>{kindLabel(open)}</dd></div>
         <div><dt>Когда</dt><dd>{dateLabel(localDay(open.due_at, open.timezone))}, {localTime(open)} · местное время</dd></div>
         <div><dt>Куда</dt><dd>{open.office_name}<br />{open.address}</dd></div>
-        {!isAssignee && <div><dt>Исполнитель</dt><dd>{open.assignee}</dd></div>}
+        {!isAssignee && <div><dt>Исполнитель</dt><dd>{open.assignee_name ?? open.assignee}</dd></div>}
         <div><dt>Зачем</dt><dd>{open.reason}</dd></div>
         <div><dt>Что проверить</dt><dd>{open.instructions}</dd></div>
         {open.result && <div><dt>Результат</dt><dd>{open.result}</dd></div>}

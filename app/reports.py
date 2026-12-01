@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, model_validator
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 import typst
 
@@ -67,7 +67,7 @@ class ReportInfo(BaseModel):
 
 
 def store(db, office, user, kind, title, data):
-    author = db.scalar(select(users.c.login).where(users.c.id == user["id"]))
+    author = db.scalar(select(func.coalesce(users.c.full_name, users.c.login)).where(users.c.id == user["id"]))
     payload = {"version": 1, "office": office["name"], "address": office["address"], "author": author,
                "timezone": office["timezone"], "postal_code": office["postal_code"], "data": data}
     key = json.dumps([office["id"], user["id"], kind, title, payload], ensure_ascii=False, sort_keys=True)
@@ -82,7 +82,7 @@ def store(db, office, user, kind, title, data):
 
 def store_work(db, task, user, result, details):
     office = get_row(db, select(offices).where(offices.c.id == task["office_id"]))
-    data = {"task_id": task["id"], "title": task["title"], "assignee": task["assignee"],
+    data = {"task_id": task["id"], "title": task["title"], "assignee": task["assignee_name"] or task["assignee"],
             "scheduled": task["due_at"].astimezone(ZoneInfo(task["timezone"])).strftime("%d.%m.%Y %H:%M"),
             "reason": task["reason"], "instructions": task["instructions"], "result": result,
             "details": details.model_dump(mode="json") if details else None}

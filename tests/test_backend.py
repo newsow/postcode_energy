@@ -932,3 +932,89 @@ def test_work_report_is_saved_with_task_and_documented_amounts(live):
     request(client, "GET", f"reports/{doc_id}/pdf", 404)
     login(client, "office_manager")
     assert_pdf(client, doc_id)
+
+
+def test_employee_contacts_and_office_passport(live):
+    client, _ = live
+    login(client, "admin")
+    profile = {"full_name": "Иванова Анна Петровна", "email": "operator@example.org",
+               "job_title": "Специалист", "phone": "+7 (495) 000-00-01"}
+    path = "accounts/operator/profile"
+    assert request(client, "PATCH", path, json=profile)["phone"] == profile["phone"]
+    request(client, "PATCH", path, 422, json={"phone": "позвонить позже"})
+    request(client, "PATCH", path, 422, json={"email": "без-адреса"})
+    request(client, "PATCH", path, 422, json={"role": "admin"})
+    updated = request(client, "PATCH", path, json={"phone": None})
+    assert updated["phone"] is None and updated["email"] == profile["email"]
+    assert request(client, "PATCH", "accounts/admin/profile", json={"job_title": "Администратор"})["id"] == "admin"
+    regional_engineer = request(client, "POST", "accounts", 201, json={
+        "login": "eng-contact", "password": PASSWORD, "role": "engineer", "region_id": "demo-region",
+        "full_name": "Соколов Павел",
+    })
+    login(client, "office_manager")
+    staff = request(client, "GET", "offices/demo-145/employees")
+    staff_ids = {row["id"] for row in staff}
+    assert {"operator", "engineer", "office_manager"} <= staff_ids
+    assert regional_engineer["id"] not in staff_ids
+    operator = next(row for row in staff if row["id"] == "operator")
+    assert operator["email"] == profile["email"] and "password_hash" not in operator
+    assert regional_engineer["full_name"] in [row["full_name"] for row in request(client, "GET", "offices/demo-145/available-engineers")]
+    request(client, "GET", "offices/demo-fixed/employees", 404)
+    request(client, "PATCH", path, 403, json={"email": None})
+    login(client, "operator")
+    request(client, "GET", "offices/demo-145/employees", 403)
+
+
+def test_manager_orders_follow_scope_and_allow_direct_assignment(live):
+    client, engine = live
+    login(client, "admin")
+    def manager(login_name, role, **scope):
+        return request(client, "POST", "accounts", 201, json={
+            "login": login_name, "password": PASSWORD, "role": role, **scope,
+        })["id"]
+    manager("network-chief", "network_manager")
+    manager("manager-fixed", "office_manager", office_id="demo-fixed")
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO regions (id, name) VALUES ('elsewhere', 'Другой регион')"))
+    foreign = manager("manager-other-region", "regional_manager", region_id="elsewhere")
+    login(client, "network-chief")
+    targets = request(client, "GET", "management-recipients?region_id=demo-region")
+    assert {r["role"] for r in targets} == {"regional_manager", "office_manager"}
+    instruction = {"title": "Сверить январские начисления", "instruction": "Проверить ведомость за январь.",
+                   "due_on": "2026-12-03", "assignee_id": "regional_manager"}
+    create = lambda body: request(client, "POST", "management-orders", 201, json=body)
+    head = create(instruction)["id"]
+    direct = create({**instruction, "assignee_id": "office_manager"})["id"]
+    other = create({**instruction, "assignee_id": foreign})["id"]
+    request(client, "POST", "management-orders", 404, json={**instruction, "assignee_id": "engineer"})
+    login(client, "regional_manager")
+    assert {r["id"] for r in request(client, "GET", "management-orders")} == {head, direct}
+    assert request(client, "GET", "management-recipients?region_id=elsewhere") == []
+    request(client, "GET", f"management-orders/{other}", 404)
+    request(client, "POST", "management-orders", 404, json={**instruction, "assignee_id": foreign})
+    child = create({**instruction, "assignee_id": "office_manager", "parent_id": head})["id"]
+    request(client, "POST", "management-orders", 403,
+            json={**instruction, "assignee_id": "office_manager", "parent_id": direct})
+    assert request(client, "GET", f"management-orders?parent_id={head}")[0]["id"] == child
+    assert request(client, "PATCH", f"management-orders/{child}", json={"action": "remind"})["reminded_at"]
+    request(client, "PATCH", f"management-orders/{child}", 403, json={"action": "complete", "reply": "Готово"})
+    login(client, "manager-fixed")
+    request(client, "GET", f"management-orders/{child}", 404)
+    login(client, "office_manager")
+    assert {r["id"] for r in request(client, "GET", "management-orders?box=incoming")} == {direct, child}
+    request(client, "GET", f"management-orders/{head}", 404)
+    request(client, "POST", "management-orders", 403, json=instruction)
+    request(client, "PATCH", f"management-orders/{child}", 403, json={"action": "remind"})
+    assert request(client, "PATCH", f"management-orders/{child}", json={"action": "start"})["status"] == "in_progress"
+    request(client, "PATCH", f"management-orders/{child}", 422, json={"action": "complete"})
+    final = request(client, "PATCH", f"management-orders/{child}", json={"action": "complete", "reply": "Сверка готова"})
+    assert final["completed_at"] and not final["can_reply"]
+    request(client, "PATCH", f"management-orders/{child}", 409, json={"action": "start"})
+    login(client, "regional_manager")
+    assert request(client, "GET", f"management-orders/{child}")["reply"] == "Сверка готова"
+    request(client, "PATCH", f"management-orders/{head}", json={"action": "complete", "reply": "Проверено регионом"})
+    login(client, "network-chief")
+    assert request(client, "GET", f"management-orders/{head}")["reply"] == "Проверено регионом"
+    login(client, "operator")
+    request(client, "GET", "management-orders", 403)
+    request(client, "GET", "management-recipients?region_id=demo-region", 403)

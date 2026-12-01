@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 
-from app import accounting, analytics, auth, heat_supply, monitoring, reference, registry, reports, workspaces
+from app import accounting, analytics, auth, heat_supply, management_orders, monitoring, reference, registry, reports, workspaces
 from app.db import engine
 
 app = FastAPI(title="Postcode Energy API", version="0.1.0")
@@ -17,7 +17,7 @@ app.add_middleware(
 )
 for router in (
     auth.router, registry.router, reference.router, accounting.router, analytics.router, monitoring.router,
-    workspaces.router, heat_supply.router, reports.router,
+    workspaces.router, heat_supply.router, reports.router, management_orders.router,
 ):
     dependencies = [] if router is auth.router else [Depends(auth.require_credentials)]
     app.include_router(router, prefix="/api/v1", dependencies=dependencies, responses={
