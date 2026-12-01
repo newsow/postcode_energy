@@ -8,8 +8,5 @@ COPY frontend/src src
 RUN npm run build
 
 FROM caddy:2.11-alpine
-COPY deploy/Caddyfile /etc/caddy/Caddyfile
-COPY --chmod=755 deploy/run-web.sh /usr/local/bin/postcode-web
+COPY frontend/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
-
-CMD ["/usr/local/bin/postcode-web"]
