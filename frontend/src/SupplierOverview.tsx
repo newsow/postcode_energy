@@ -5,7 +5,7 @@ import type { SupplyReport } from './heat-report'
 import { matchesOffice } from './OfficePicker'
 import { MonthFields, useAnalysisFilters } from './office-analysis'
 import { AppLink, Badge, Breadcrumbs, Empty, PageTitle, PanelHeading, Summary } from './ui'
-import { usePages } from './list-search'
+import { matchesWords, usePages } from './list-search'
 
 type Counts = Pick<SupplyReport, 'checked_days' | 'insufficient_data_days' | 'below_tolerance_days' | 'above_tolerance_days'>
 type SupplyOffice = Counts & { id: string; name: string; address: string; postal_code: string | null }
@@ -30,16 +30,16 @@ export function SupplierOverview({ api, ownRegion }: { api: Api; ownRegion?: str
     (filter === 'all' || (filter === 'flagged' ? flagged(office) : office.insufficient_data_days > 0)))
     .sort((a, b) => Number(flagged(b)) - Number(flagged(a)) || a.name.localeCompare(b.name, 'ru', { numeric: true }))
   const page = usePages(visible, [region, filter, search, month])
-  const regionPage = usePages(groups, [month], 8)
+  const [regionSearch, setRegionSearch] = useState('')
+  const regionPage = usePages(groups.filter(group => matchesWords(regionSearch, group.name)), [month, regionSearch], 8)
   const totals = groups.reduce((total, row) => ({
     offices: total.offices + row.offices, flagged: total.flagged + row.flagged, incomplete: total.incomplete + row.incomplete,
   }), { offices: 0, flagged: 0, incomplete: 0 })
   const regionName = groups.find(row => row.id === region)?.name ?? 'Регион'
   return <>
-    <Breadcrumbs items={[
-      { label: ownRegion ? 'Мой регион' : 'Обзор сети', to: ownRegion ? '/my-region' : '/' },
-      ...(!ownRegion && region ? [{ label: 'Контроль поставщиков', to: '/suppliers' }, { label: regionName }] : [{ label: 'Контроль поставщиков' }]),
-    ]} />
+    {region && !ownRegion && <Breadcrumbs items={[
+      { label: 'Обзор сети', to: '/' }, { label: 'Контроль поставщиков', to: '/suppliers' }, { label: regionName },
+    ]} />}
     <PageTitle title="Контроль поставщиков" context={'Поставка тепла · ' + (region ? regionName : 'Вся сеть')}>
       <div className="filters live-filters"><MonthFields month={month} onChange={m => update('period', m)} /></div>
     </PageTitle>
@@ -52,7 +52,7 @@ export function SupplierOverview({ api, ownRegion }: { api: Api; ownRegion?: str
           { label: 'С выходами за допуск', hint: 'Хотя бы в один день температура подачи вышла за пределы, указанные в договоре.', value: totals.flagged, tone: totals.flagged ? 'warning' : undefined },
           { label: 'С пропусками данных', hint: 'У отделения есть хотя бы один день, за который нельзя проверить поставку.', value: totals.incomplete, tone: 'muted' },
         ]} />
-        <section className="panel"><PanelHeading title={region ? 'Отделения региона' : 'Регионы сети'} subtitle={monthLabel(month)} />
+        <section className="panel"><PanelHeading title={region ? 'Отделения региона' : 'Регионы сети'} subtitle={monthLabel(month)} end={!region && <input type="search" className="budget-search" aria-label="Найти регион" placeholder="Найти регион" value={regionSearch} onChange={event => setRegionSearch(event.target.value)} />} />
           {!totals.offices ? <Empty title="Нет отделений с отоплением" description="В реестре выбранной области нет отделений с подключённым отоплением." />
             : region ? <>
               <div className="supplier-filters"><label className="field-control">Результат сверки<select value={filter} onChange={e => setFilter(e.target.value)}>
@@ -74,7 +74,7 @@ export function SupplierOverview({ api, ownRegion }: { api: Api; ownRegion?: str
               <tr key={group.id}><td><AppLink to="/suppliers" query={{ region: group.id, period: month }}>{group.name}</AppLink></td>
                 <td>{group.offices}</td><td><Badge tone={group.flagged ? 'yellow' : 'gray'}>{group.flagged}</Badge></td>
                 <td>{group.incomplete}</td><td>{group.checked} из {group.offices}</td></tr>
-            )}</tbody></table></div>{regionPage.controls}</>}
+            )}</tbody></table></div>{!regionPage.rows.length && <p className="panel-foot" role="status">Регион не найден.</p>}{regionPage.controls}</>}
         </section>
       </>}
   </>

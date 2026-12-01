@@ -186,7 +186,6 @@ export interface FieldDefinition extends NamedRecord { kind: 'text' | 'number' |
 export type FieldValues = Record<string, string | number>
 export interface EmployeeProfile {
   full_name: string | null
-  job_title: string | null
   email: string | null
   phone: string | null
 }

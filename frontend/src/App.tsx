@@ -14,7 +14,7 @@ import { LiveComparison, LiveOffice, OfficeRegistry } from './live-offices'
 import { LiveReadings } from './live-sections'
 import { Login } from './Login'
 import { MonitoringView } from './monitoring'
-import { AppLink, Breadcrumbs, Empty } from './ui'
+import { AppLink, Empty } from './ui'
 
 const sessionKey = 'postcode-energy.session.v1'
 
@@ -80,7 +80,6 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const operator = session.role === 'operator'
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
-  const current = pathname === '/reports' ? { label: 'Отчёты' } : navigation[session.role].find(item => item.path === pathname)
   const monitoring = network && pathname === '/' || (network || regional) && (pathname === '/my-region' || /^\/regions\/[^/]+$/.test(pathname))
   const fit = monitoring || (network || regional) && pathname === '/offices'
   const redirect = <Navigate to={home} replace />
@@ -89,9 +88,6 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
     <a href="#main-content" className="skip-link">К основному содержанию</a>
     <Header session={session} home={home} onLogout={onLogout} />
     <main id="main-content" className={`app-main${fit ? ' app-main--fit' : ''}${monitoring ? ' app-main--monitoring' : ''}`}>
-      {current && pathname !== '/' && pathname !== '/suppliers' && pathname !== '/my-region' && pathname !== '/settings' && <Breadcrumbs items={[
-        ...(home !== pathname ? [{ label: navigation[session.role][0].label, to: home }] : []), { label: current.label },
-      ]} />}
       <Routes>
         <Route path="/suppliers" element={network || regional && session.region_id ? <SupplierOverview api={api} ownRegion={regional ? session.region_id! : undefined} /> : redirect} />
         <Route path="/instructions" element={network || regional || officeManager ? <ManagementOrders api={api} session={session} /> : redirect} />

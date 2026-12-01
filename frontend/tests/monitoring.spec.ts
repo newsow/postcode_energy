@@ -86,7 +86,8 @@ test('Сравнение на телефоне находит отделение
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   const first = page.getByRole('group', { name: 'Первое отделение' })
   await first.getByRole('button', { name: 'Изменить' }).click()
-  await first.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('msk')
+  await first.getByRole('combobox', { name: 'Регион', exact: true }).fill('моск')
+  await first.getByRole('option', { name: 'Москва' }).click()
   await expect(first.getByRole('button', { name: /Казань/ })).toHaveCount(0)
   await expect(page.getByRole('figure')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'По месяцам' })).toHaveCount(0)
@@ -210,7 +211,9 @@ test('В низком окне карта делит экран со списк�
   const bounds = (await map.boundingBox())!
   expect(bounds.height).toBeGreaterThan(330)
   const list = page.locator('.region-ranking')
-  expect(Math.abs(bounds.width - (await list.boundingBox())!.width)).toBeLessThan(3)
+  const listWidth = (await list.boundingBox())!.width
+  expect(listWidth).toBeLessThanOrEqual(435)
+  expect(bounds.width).toBeGreaterThan(listWidth * 1.8)
   await page.getByRole('button', { name: 'Развернуть карту' }).click()
   await expect(page.locator('.map-panel:fullscreen')).toBeVisible()
   await page.getByRole('button', { name: 'Свернуть карту' }).click()

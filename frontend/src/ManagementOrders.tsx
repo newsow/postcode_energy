@@ -1,7 +1,8 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { accountRoles, apiMessage, listAll, officeUrl, useApiQuery, type Api, type NamedRecord, type Session } from './backend'
-import { dateLabel } from './format'
+import { RegionField } from './RegionField'
+import { dateLabel, regionLabel } from './format'
 import { matchesWords, usePages } from './list-search'
 import { Badge, Dialog, PageTitle } from './ui'
 
@@ -28,25 +29,46 @@ function OrderForm({ api, session, parent, close, saved }: {
   api: Api; session: Session; parent?: Order; close: () => void; saved: (id: string) => void
 }) {
   const network = session.role === 'network_manager'
-  const [region, setRegion] = useState(session.region_id ?? '')
+  const [region, setRegion] = useState('')
+  const [level, setLevel] = useState<Recipient['role']>(network ? 'regional_manager' : 'office_manager')
   const [needle, setNeedle] = useState('')
   const [chosen, setChosen] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [attempt, retry] = useState(0)
   const regions = useApiQuery(useCallback((signal: AbortSignal) =>
-    network ? listAll<NamedRecord>(api, '/regions', signal) : Promise.resolve([]), [api, network]))
-  const people = useApiQuery(useCallback((signal: AbortSignal) => region
-    ? listAll<Recipient>(api, '/management-recipients?' + new URLSearchParams({ region_id: region }), signal)
-    : Promise.resolve([]), [api, region]))
-  const matches = (people?.data ?? []).filter(r => matchesWords(needle, r.name, r.office_name, r.postal_code, accountRoles[r.role]))
+    network ? listAll<NamedRecord>(api, '/regions', signal) : Promise.resolve([]), [api, network, attempt]))
+  // Registry imports may contain multiple IDs for the same displayed region.
+  const groups = useMemo(() => {
+    const byName = new Map<string, { id: string; name: string; ids: string[] }>()
+    for (const row of regions?.data ?? []) {
+      const key = row.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru')
+      const group = byName.get(key)
+      if (group) group.ids.push(row.id)
+      else byName.set(key, { id: key, name: regionLabel(row.name), ids: [row.id] })
+    }
+    return byName
+  }, [regions?.data])
+  const people = useApiQuery(useCallback(async (signal: AbortSignal) => {
+    const ids = network ? groups.get(region)?.ids ?? [] : session.region_id ? [session.region_id] : []
+    const lists = await Promise.all(ids.map(id =>
+      listAll<Recipient>(api, '/management-recipients?' + new URLSearchParams({ region_id: id }), signal)))
+    return lists.flat().sort((a, b) => (a.office_name ?? a.name).localeCompare(b.office_name ?? b.name, 'ru', { numeric: true }))
+  }, [api, groups, network, region, session.region_id, attempt]))
+  const candidates = (people?.data ?? []).filter(person => person.role === level)
+  const matches = candidates.filter(person => matchesWords(needle, person.name, person.office_name, person.postal_code))
+  const recipient = candidates.length === 1 ? candidates[0] : candidates.find(person => person.id === chosen)
+  const [limit, setLimit] = useState(10)
+  function clearRecipient() { setChosen(''); setNeedle(''); setLimit(10); setError('') }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!recipient || busy) return
     const values = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
     try {
       const row = await api<Order>('/management-orders', { method: 'POST', body: JSON.stringify({
-        assignee_id: chosen, title: values.get('title'), instruction: values.get('instruction'),
+        assignee_id: recipient.id, title: String(values.get('title')).trim(), instruction: String(values.get('instruction')).trim(),
         due_on: values.get('due_on'), parent_id: parent?.id ?? null,
       }) })
       saved(row.id)
@@ -55,24 +77,40 @@ function OrderForm({ api, session, parent, close, saved }: {
   return <Dialog title={parent ? 'Поручить отделению' : 'Новое поручение'} onClose={close}>
     <form className="form" onSubmit={submit}>
       {parent && <p>По поручению «{parent.title}»</p>}
-      {network && <label>Регион<select value={region} required onChange={e => { setRegion(e.target.value); setChosen(''); setNeedle('') }}>
-        <option value="">Выберите регион</option>{regions?.data?.map(r => <option value={r.id} key={r.id}>{r.name}</option>)}</select></label>}
-      {!!regions?.error && <p role="alert">{apiMessage(regions.error)}</p>}
-      {region && <>
-        <label>Найти исполнителя<input type="search" value={needle} onChange={e => { setNeedle(e.target.value); setChosen('') }} placeholder="ФИО, отделение или индекс" /></label>
-        <label>Кому поручить<select required value={chosen} onChange={e => setChosen(e.target.value)}>
-          <option value="">Выберите руководителя</option>{matches.slice(0, 100).map(r =>
-            <option key={r.id} value={r.id}>{r.name} · {r.office_name ?? accountRoles[r.role]}</option>)}</select></label>
-        {!people ? <p role="status">Загружаем сотрудников…</p> : people.error ? <p role="alert">{apiMessage(people.error)}</p> :
-          !matches.length ? <p>{needle ? 'По этому запросу никого не нашли.' : 'В регионе пока нет доступных руководителей.'}</p> :
-          matches.length > 100 && <p>Уточните имя, отделение или индекс. Показаны первые 100 совпадений.</p>}
+      {network && <>
+        <RegionField regions={[...groups.values()]} value={region} change={id => { setRegion(id); clearRecipient() }} />
+        {!regions && <p role="status">Загружаем регионы…</p>}
+        {!!regions?.error && <p role="alert">{apiMessage(regions.error)} <button type="button" className="button" onClick={() => retry(n => n + 1)}>Повторить</button></p>}
       </>}
+      {(!network || region) && <fieldset className="order-recipient">
+        <legend>Кому поручить</legend>
+        {network && <div className="section-tabs">
+          {(['regional_manager', 'office_manager'] as const).map(role => <button key={role} type="button" aria-pressed={level === role}
+            onClick={() => { setLevel(role); clearRecipient() }}>{role === 'regional_manager' ? 'Руководителю региона' : 'Руководителю отделения'}</button>)}
+        </div>}
+        {!people ? <p role="status">Загружаем получателей…</p> : people.error ? <p role="alert">{apiMessage(people.error)} <button type="button" className="button" onClick={() => retry(n => n + 1)}>Повторить</button></p>
+          : !candidates.length ? <p role="status">{level === 'regional_manager' ? 'В этом регионе нет учётной записи руководителя региона.' : 'В этом регионе нет учётных записей руководителей отделений.'}</p>
+          : <>
+            {candidates.length > 1 && <label>{level === 'office_manager' ? 'Поиск по отделению' : 'Поиск по руководителю'}
+              <input type="search" value={needle} placeholder={level === 'office_manager' ? 'Индекс, отделение или имя' : 'Имя или логин'} onChange={event => {
+                setNeedle(event.target.value); setChosen(''); setLimit(10)
+              }} /></label>}
+            <div className="recipient-options">{matches.slice(0, limit).map(person =>
+              <label key={person.id} className="recipient-option">
+                <input type="radio" name="recipient" checked={recipient?.id === person.id} onChange={() => setChosen(person.id)} />
+                <span><strong>{person.office_name ?? person.name}</strong><small>{person.office_name ? [person.postal_code, person.name].filter(Boolean).join(' · ')
+                  : accountRoles[person.role]}</small></span>
+              </label>)}</div>
+            {!matches.length && <p role="status">По этому запросу получателей нет.</p>}
+            {matches.length > limit && <button className="button" type="button" onClick={() => setLimit(n => n + 10)}>Показать ещё</button>}
+          </>}
+      </fieldset>}
       <label>Тема<input name="title" defaultValue={parent?.title} maxLength={200} required /></label>
       <label>Что сделать<textarea name="instruction" rows={3} maxLength={1000} required /></label>
       <label>Срок исполнения<input type="date" name="due_on" defaultValue={parent?.due_on} required /></label>
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={close}>Отмена</button>
-        <button className="button button-primary" disabled={busy || !chosen}>Выдать поручение</button></div>
+        <button className="button button-primary" disabled={busy || !recipient}>Выдать поручение</button></div>
     </form>
   </Dialog>
 }

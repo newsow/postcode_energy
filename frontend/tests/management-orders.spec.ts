@@ -17,8 +17,14 @@ test('Сеть выдаёт поручение, регион поручает о
         can_reply: row.assignee_id === role && row.status !== 'completed', can_delegate: row.assignee_id === role && role === 'regional_manager' && row.status !== 'completed',
         can_remind: row.issuer_id === role && row.status !== 'completed',
       })
-      if (path === '/management-recipients') return { json: (role === 'network_manager' ? ['regional_manager', 'office_manager'] as const : ['office_manager'] as const)
-        .map(id => ({ id, name: names[id], role: id, office_name: id === 'office_manager' ? 'Казань 0' : null })) }
+      if (path === '/regions') return { json: [
+        { id: 'national-rt', name: 'ТАТАРСТАН РЕСПУБЛИКА' }, { id: 'rt', name: 'Татарстан республика' },
+        { id: 'empty', name: 'Москва' },
+      ] }
+      if (path === '/management-recipients') {
+        const ids = params.searchParams.get('region_id') !== 'rt' ? [] : role === 'network_manager' ? ['regional_manager', 'office_manager'] : ['office_manager']
+        return { json: ids.map(id => ({ id, name: names[id as Role], role: id, office_name: id === 'office_manager' ? 'Казань 0' : null })) }
+      }
       if (path === '/management-orders' && method === 'POST') {
         const row = { ...(body as Assignment), id: String(orders.length + 1), status: 'assigned', issuer_id: role, reply: null, reminded_at: null, completed_at: null }
         orders.push(row)
@@ -43,7 +49,7 @@ test('Сеть выдаёт поручение, регион поручает о
   }
   async function send(page: Page, recipient: Role, title: string) {
     const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Кому поручить').selectOption(recipient)
+    await expect(dialog.getByRole('radio', { name: new RegExp(names[recipient]) })).toBeChecked()
     await dialog.getByLabel('Тема').fill(title)
     await dialog.getByLabel('Что сделать').fill('Сверить итог с ведомостью.')
     await dialog.getByLabel('Срок исполнения').fill('2026-12-03')
@@ -52,8 +58,14 @@ test('Сеть выдаёт поручение, регион поручает о
   }
   const chief = await enter('network_manager')
   await chief.getByRole('button', { name: 'Новое поручение' }).click()
-  await chief.getByRole('combobox', { name: 'Регион', exact: true }).selectOption('rt')
-  await expect(chief.getByLabel('Кому поручить').locator('option[value="office_manager"]')).toBeAttached()
+  const region = chief.getByRole('combobox', { name: 'Регион', exact: true })
+  await region.fill('татар')
+  await expect(chief.getByRole('listbox', { name: 'Регионы' }).getByRole('option')).toHaveCount(1)
+  await region.press('ArrowDown')
+  await region.press('Enter')
+  await chief.getByRole('button', { name: 'Руководителю отделения' }).click()
+  await expect(chief.getByRole('radio', { name: /Казань 0/ })).toBeChecked()
+  await chief.getByRole('button', { name: 'Руководителю региона' }).click()
   await send(chief, 'regional_manager', 'Сверка по региону')
   await chief.getByRole('button', { name: 'Напомнить' }).click()
   await expect(chief.getByRole('dialog')).toContainText('Последнее напоминание')
@@ -75,4 +87,28 @@ test('Сеть выдаёт поручение, регион поручает о
   await expect(chief.getByRole('dialog')).toContainText('Ведомость сверена.')
   await expect(chief.getByRole('button', { name: 'Напомнить' })).toHaveCount(0)
   await Promise.all([chief, regional, office].map(p => p.close()))
+})
+
+test('Сеть находит отделение по индексу и очищает адресата при смене региона', async ({ page }) => {
+  await app(page, 'network_manager', (path, url) => {
+    if (path === '/management-orders') return { json: [] }
+    if (path === '/management-recipients') return { json: url.searchParams.get('region_id') === 'rt'
+      ? ['420001', '420002'].map(code => ({ id: code, name: 'Руководитель', office_name: 'Казань ' + code, postal_code: code, role: 'office_manager' })) : [] }
+  })
+  await page.goto('/instructions')
+  await page.getByRole('button', { name: 'Новое поручение' }).click()
+  const form = page.getByRole('dialog')
+  const region = form.getByRole('combobox', { name: 'Регион' })
+  await region.fill('татар')
+  await region.press('Enter')
+  await form.getByRole('button', { name: 'Руководителю отделения' }).click()
+  await form.getByLabel('Поиск по отделению').fill('420002')
+  await form.getByRole('radio', { name: /420002/ }).check()
+  const send = form.getByRole('button', { name: 'Выдать поручение' })
+  await expect(send).toBeEnabled()
+  await region.fill('моск')
+  await region.press('Enter')
+  await expect(form.getByRole('status')).toContainText('нет учётных записей')
+  await expect(form.getByRole('radio')).toHaveCount(0)
+  await expect(send).toBeDisabled()
 })
