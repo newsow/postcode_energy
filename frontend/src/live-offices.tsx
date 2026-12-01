@@ -66,8 +66,8 @@ export function OfficeRegistry({ api, session }: { api: Api; session: Session })
 }
 
 type WorkDraft = { reason: string; instructions: string; title?: string; assigneeRole?: 'operator' | 'engineer' }
-function AssignWork({ api, office, initial, close, saved }: {
-  api: Api; office: OfficeRecord; initial: WorkDraft; close: () => void; saved: () => void
+export function AssignWork({ api, office, initial, orderId, close, saved }: {
+  api: Api; office: Pick<OfficeRecord, 'id' | 'name' | 'address'>; initial: WorkDraft; orderId?: string; close: () => void; saved: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -83,7 +83,7 @@ function AssignWork({ api, office, initial, close, saved }: {
     setBusy(true)
     setError('')
     try {
-      await api('/work-tasks', { method: 'POST', body: JSON.stringify({ ...body, office_id: office.id }) })
+      await api('/work-tasks', { method: 'POST', body: JSON.stringify({ ...body, office_id: office.id, order_id: orderId }) })
       saved()
     } catch (error) { setError(apiMessage(error)) } finally { setBusy(false) }
   }
@@ -93,7 +93,7 @@ function AssignWork({ api, office, initial, close, saved }: {
       ? <Empty title={localCheck ? 'Нет сотрудника по учёту' : 'Нет доступных инженеров'} description={localCheck
         ? 'Попросите администратора добавить оператора для этого отделения.' : 'Попросите администратора добавить учётную запись инженера для этого региона.'} />
       : <form className="form" onSubmit={submit}>
-        <p>{office.name} · {office.address}</p>
+        <p>{[office.name, office.address].filter(Boolean).join(' · ')}</p>
         <label>Вид работы<select name="kind">{Object.entries(workKinds).filter(([key]) => !localCheck || key === 'meter_check')
           .map(([key, value]) => <option key={key} value={key}>{value}</option>)}</select></label>
         <label>Название<input name="title" defaultValue={initial.title ?? (initial.instructions ? 'Проверка по аналитике' : '')} maxLength={200} required /></label>
@@ -190,7 +190,7 @@ export function LiveOffice({ api, session }: { api: Api; session: Session }) {
     </div>
     {tab === 'analysis' && latest && !filters.availableMonths.includes(filters.month) &&
       <p className="notice">Доступный период — {monthLabel(latest)} <button className="button" onClick={() => filters.update('period', latest)}>Открыть</button></p>}
-    {assigned && <p className="notice" role="status">Работа назначена. Исполнитель увидит её в календаре. <AppLink to="/calendar">Открыть календарь</AppLink></p>}
+    {assigned && <p className="notice" role="status">Работа назначена. Исполнитель увидит её в календаре. <AppLink to="/tasks/calendar">Открыть календарь</AppLink></p>}
     {tab === 'heat-supply' ? <HeatSupply api={api} office={office} month={filters.month}
       assign={canAssign ? (reason, instructions) => setAction({ title: 'Проверка поставки тепла', reason, instructions }) : undefined} />
       : tab === 'passport' ? <OfficePassport api={api} office={office} /> : filters.pending ? <p role="status">Загружаем периоды расчёта…</p>

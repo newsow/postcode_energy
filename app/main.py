@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from app import accounting, analytics, auth, heat_supply, management_orders, monitoring, reference, registry, reports, workspaces
 from app.db import engine
 
-app = FastAPI(title="Postcode Energy API", version="0.1.0")
+app = FastAPI(title="ЭнергоБаланс API", version="0.1.0")
 origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
 app.add_middleware(
     CORSMiddleware, allow_origins=[origin.strip() for origin in origins.split(",") if origin.strip()],

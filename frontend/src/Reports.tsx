@@ -3,15 +3,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Download, FileText, ZoomIn, ZoomOut } from 'lucide-react'
 import { apiMessage, officeUrl, useApiQuery, type Api } from './backend'
 import { type Resource } from './format'
-import { Dialog, PageTitle, PanelHeading } from './ui'
+import { Dialog, PanelHeading } from './ui'
 
 type Kind = 'work' | 'energy' | 'heat'
-type Entry = { id: string; kind: Kind; title: string; office_name: string; created_at: string; author: string }
+export type ReportEntry = { id: string; kind: Kind; title: string; office_name: string; created_at: string; author: string }
 const kinds: Record<Kind, string> = { work: 'Акты работ', energy: 'Расход и начисления', heat: 'Сверки тепла' }
 const pageSize = 12
 
-export function CreateReport({ api, officeId, month, resource, heat }: {
-  api: Api; officeId: string; month: string; resource: Resource; heat: boolean
+export function CreateReport({ api, officeId, month, resource, heat, onCreated }: {
+  api: Api; officeId: string; month: string; resource: Resource; heat: boolean; onCreated?: (report: ReportEntry) => void
 }) {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -20,9 +20,10 @@ export function CreateReport({ api, officeId, month, resource, heat }: {
     setBusy(true)
     setError('')
     try {
-      const row = await api<Entry>(officeUrl(officeId) + '/reports', { method: 'POST',
+      const row = await api<ReportEntry>(officeUrl(officeId) + '/reports', { method: 'POST',
         body: JSON.stringify({ month: month + '-01', kind: heat ? 'heat' : 'energy', resource: heat ? 'heat' : resource }) })
-      navigate('/reports?document=' + encodeURIComponent(row.id))
+      if (onCreated) onCreated(row)
+      else navigate('/tasks/documents?document=' + encodeURIComponent(row.id))
     } catch (e) { setError(apiMessage(e)) }
     finally { setBusy(false) }
   }
@@ -31,7 +32,7 @@ export function CreateReport({ api, officeId, month, resource, heat }: {
     {error && <span role="alert" className="form-error">{error}</span>}</div>
 }
 
-function Preview({ api, id, label, close }: { api: Api; id: string; label: string; close: () => void }) {
+export function Preview({ api, id, label, close }: { api: Api; id: string; label: string; close: () => void }) {
   const [retry, setRetry] = useState(0)
   const path = '/reports/' + encodeURIComponent(id)
   const pages = useApiQuery(useCallback((signal: AbortSignal) =>
@@ -89,14 +90,13 @@ export function Reports({ api, assignee }: { api: Api; assignee: boolean }) {
     const search = new URLSearchParams({ limit: String(pageSize + 1), offset: String(offset) })
     if (searchText.trim()) search.set('q', searchText.trim())
     if (kind) search.set('kind', kind)
-    return api<Entry[]>('/reports?' + search, { signal })
+    return api<ReportEntry[]>('/reports?' + search, { signal })
   }, [api, searchText, kind, offset, retry]))
   const rows = query?.data
   function select(id?: string) {
     setParams(id ? { document: id } : {}, { replace: true })
   }
   return <>
-    <PageTitle title="Отчёты" />
     <section className="panel"><PanelHeading title="Архив документов" end={<div className="filters report-filters">
       <label className="field-control">Поиск<input type="search" maxLength={200} placeholder="Отчёт, отделение или индекс" value={searchText}
         onChange={e => { setSearchText(e.target.value); setOffset(0) }} /></label><label className="field-control">Тип отчёта

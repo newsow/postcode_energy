@@ -1018,3 +1018,48 @@ def test_manager_orders_follow_scope_and_allow_direct_assignment(live):
     login(client, "operator")
     request(client, "GET", "management-orders", 403)
     request(client, "GET", "management-recipients?region_id=demo-region", 403)
+
+
+def test_order_requires_scoped_evidence_and_receives_work_act(live):
+    client, engine = live
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO regions (id, name) VALUES ('other-region', 'Другой регион')"))
+        conn.execute(update(offices).where(offices.c.id == "demo-fixed").values(region_id="other-region"))
+    login(client, "admin")
+    request(client, "POST", "accounts", 201, json={"login": "chief", "password": PASSWORD, "role": "network_manager"})
+    login(client, "chief")
+    instruction = {"title": "Проверка учёта", "instruction": "Осмотреть прибор и дать ответ", "due_on": "2026-12-10",
+                   "assignee_id": "regional_manager", "requires_document": True}
+    order = request(client, "POST", "management-orders", 201, json=instruction)
+    path = "management-orders/" + order["id"]
+    task = {"office_id": "demo-145", "assignee_id": "engineer", "kind": "inspection", "title": "Осмотр прибора",
+            "instructions": "Сверить маркировку", "reason": "Проверка учёта", "due_at": "2026-12-05T10:00",
+            "order_id": order["id"]}
+    report = {"kind": "energy", "month": "2025-01-01", "resource": "heat"}
+    foreign = request(client, "POST", "offices/demo-fixed/reports", json=report)["id"]
+    request(client, "POST", "work-tasks", 403, json=task)
+    login(client, "regional_manager")
+    reply = {"action": "complete", "reply": "Прибор и ведомость проверены"}
+    request(client, "PATCH", path, 422, json=reply)
+    energy = request(client, "POST", "offices/demo-145/reports", json=report)["id"]
+    request(client, "PATCH", path, 422, json={**reply, "report_ids": [energy, foreign]})
+    assert request(client, "GET", path + "/documents") == []
+    assert request(client, "GET", path)["status"] == "assigned"
+    assert request(client, "GET", "reports?office_id=demo-fixed") == []
+    linked = request(client, "POST", "work-tasks", 201, json=task)
+    assert linked["order_id"] == order["id"]
+    assert request(client, "GET", "work-tasks?order_id=" + order["id"])[0]["id"] == linked["id"]
+    login(client, "operator")
+    assert request(client, "GET", "work-tasks?order_id=" + order["id"]) == []
+    login(client, "engineer")
+    request(client, "GET", path + "/documents", 403)
+    act = request(client, "PATCH", "work-tasks/" + linked["id"], json={"result": "Осмотр завершён"})["report_id"]
+    assert [r["id"] for r in request(client, "GET", "reports?work_task_id=" + linked["id"])] == [act]
+    login(client, "regional_manager")
+    assert [r["id"] for r in request(client, "GET", path + "/documents")] == [act]
+    assert request(client, "GET", path)["status"] == "assigned"
+    assert request(client, "PATCH", path, json={**reply, "report_ids": [energy, act, energy]})["status"] == "completed"
+    request(client, "POST", "work-tasks", 403, json=task)
+    login(client, "chief")
+    assert {r["id"] for r in request(client, "GET", path + "/documents")} == {act, energy}
+    assert request(client, "GET", path)["reply"] == reply["reply"]

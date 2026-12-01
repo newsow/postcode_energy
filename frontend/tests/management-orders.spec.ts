@@ -33,6 +33,7 @@ test('Сеть выдаёт поручение, регион поручает о
       if (path === '/management-orders') return { json: orders.filter(row =>
         (role !== 'office_manager' || row.assignee_id === role) &&
         (!params.searchParams.has('parent_id') || row.parent_id === params.searchParams.get('parent_id'))).map(rowView) }
+      if (path.endsWith('/documents')) return { json: [] }
       if (path.startsWith('/management-orders/')) {
         const row = orders.find(item => item.id === path.split('/').pop())!
         if (method === 'PATCH') {

@@ -23,7 +23,7 @@ export function Login({ onLogin, expired }: { onLogin: (session: Session) => voi
 
   return <main className="login-page">
     <form className="panel login-form form" onSubmit={submit}>
-      <div className="brand"><img src="/mark.svg" alt="" width="32" height="32" />Почта.Энерго</div>
+      <div className="brand"><img src="/mark.svg" alt="" width="32" height="32" />ЭнергоБаланс</div>
       <h1>Вход в систему</h1>
       {expired && <p role="status">Сеанс завершён. Войдите снова.</p>}
       <label>Логин<input name="login" autoComplete="username" maxLength={80} required /></label>

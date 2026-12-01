@@ -89,7 +89,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     dialog.current?.showModal()
   }, [])
 
-  return <dialog ref={dialog} className="dialog" aria-label={title} onClose={onClose}>
+  return <dialog ref={dialog} className="dialog" aria-label={title} onClose={event => { event.stopPropagation(); onClose() }}>
     <div className="dialog-header"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Закрыть"><X size={20} /></button></div>
     {children}
   </dialog>

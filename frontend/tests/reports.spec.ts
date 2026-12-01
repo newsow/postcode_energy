@@ -21,7 +21,7 @@ test('Из карточки отделения можно сформироват
   await page.goto('/my-office?resource=electricity&period=2025-09')
   await page.getByRole('button', { name: 'Сформировать отчёт' }).click()
   expect(payload).toEqual({ kind: 'energy', month: '2025-09-01', resource: 'electricity' })
-  await expect(page).toHaveURL(/reports\?document=report-1/)
+  await expect(page).toHaveURL(/tasks\/documents\?document=report-1/)
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('img')).toHaveAccessibleName(/страница 1/)
   await dialog.getByRole('button', { name: 'Далее' }).click()

@@ -1,6 +1,5 @@
-import { ManagementOrders } from './ManagementOrders'
+import { Tasks } from './Tasks'
 import { LogOut, CircleUserRound } from 'lucide-react'
-import { Reports } from './Reports'
 import { SupplierOverview } from './SupplierOverview'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
@@ -9,7 +8,6 @@ import { HeatImport } from './HeatImport'
 import { AdminAccounts, AdminCatalog } from './Admin'
 import { accountRoles, makeApi, officeUrl } from './backend'
 import type { Session } from './backend'
-import { WorkCalendar } from './Calendar'
 import { LiveComparison, LiveOffice, OfficeRegistry } from './live-offices'
 import { LiveReadings } from './live-sections'
 import { Login } from './Login'
@@ -19,13 +17,13 @@ import { AppLink, Empty } from './ui'
 const sessionKey = 'postcode-energy.session.v1'
 
 const navigation: Record<Session['role'], { label: string; path: string }[]> = {
-  admin: [{ label: 'Доступы', path: '/access' }, { label: 'Карточки отделений', path: '/settings' }, { label: 'Поставка тепла', path: '/heat-import' }],
-  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
+  admin: [{ label: 'Доступы', path: '/access' }, { label: 'Карточки отделений', path: '/settings' }, { label: 'Поставка тепла', path: '/heat-import' }, { label: 'Документы', path: '/tasks/documents' }],
+  network_manager: [{ label: 'Обзор сети', path: '/' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' }, { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Задачи', path: '/tasks' }],
   regional_manager: [{ label: 'Мой регион', path: '/my-region' }, { label: 'Бюджет', path: '/budget' }, { label: 'Отделения', path: '/offices' },
-    { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
-  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Работы', path: '/calendar' }, { label: 'Поручения', path: '/instructions' }],
-  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Поставка тепла', path: '/heat-import' }, { label: 'Работы', path: '/calendar' }],
-  engineer: [{ label: 'Календарь', path: '/calendar' }],
+    { label: 'Сравнение', path: '/compare' }, { label: 'Поставщики', path: '/suppliers' }, { label: 'Задачи', path: '/tasks' }],
+  office_manager: [{ label: 'Моё отделение', path: '/my-office' }, { label: 'Бюджет', path: '/budget' }, { label: 'Задачи', path: '/tasks' }],
+  operator: [{ label: 'Ввод показаний', path: '/readings' }, { label: 'Поставка тепла', path: '/heat-import' }, { label: 'Задачи', path: '/tasks' }],
+  engineer: [{ label: 'Задачи', path: '/tasks' }],
 }
 
 function readSession(): Session | null {
@@ -42,9 +40,9 @@ function Header({ session, home, onLogout }: { session: Session; home: string; o
   const supplierOffice = pathname.startsWith('/offices/') && new URLSearchParams(search).get('from') === 'suppliers'
     && (session.role === 'network_manager' || session.role === 'regional_manager')
   return <header className="app-header"><div className="header-content">
-    <AppLink className="brand" to={home}><img src="/mark.svg" alt="" width="32" height="32" />Почта.Энерго</AppLink>
+    <AppLink className="brand" to={home}><img src="/mark.svg" alt="" width="32" height="32" />ЭнергоБаланс</AppLink>
     <nav className="top-nav" aria-label="Разделы приложения">
-      {[...navigation[session.role], { label: 'Отчёты', path: '/reports' }].map(({ label, path }) => <AppLink key={path} to={path}
+      {navigation[session.role].map(({ label, path }) => <AppLink key={path} to={path}
         aria-current={(supplierOffice ? path === '/suppliers' : path === pathname || path !== '/' && pathname.startsWith(path + '/') ||
           (path === '/' || path === '/my-region') && pathname.startsWith('/regions/') ||
           path === '/my-office' && !!session.office_id && pathname === officeUrl(session.office_id)) ? 'page' : undefined}>{label}</AppLink>)}
@@ -76,7 +74,6 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const admin = session.role === 'admin'
   const network = session.role === 'network_manager'
   const regional = session.role === 'regional_manager'
-  const engineer = session.role === 'engineer'
   const operator = session.role === 'operator'
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
@@ -90,8 +87,11 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
     <main id="main-content" className={`app-main${fit ? ' app-main--fit' : ''}${monitoring ? ' app-main--monitoring' : ''}`}>
       <Routes>
         <Route path="/suppliers" element={network || regional && session.region_id ? <SupplierOverview api={api} ownRegion={regional ? session.region_id! : undefined} /> : redirect} />
-        <Route path="/instructions" element={network || regional || officeManager ? <ManagementOrders api={api} session={session} /> : redirect} />
-        <Route path="/reports" element={<Reports api={api} assignee={engineer || operator} />} />
+        <Route path="/tasks" element={admin ? redirect : <Tasks api={api} session={session} view="list" />} />
+        <Route path="/tasks/calendar" element={admin ? redirect : <Tasks api={api} session={session} view="calendar" />} />
+        <Route path="/tasks/documents" element={<Tasks api={api} session={session} view="documents" />} />
+        <Route path="/instructions" element={<Navigate to={{ pathname: '/tasks', search }} replace />} />
+        <Route path="/reports" element={<Navigate to={{ pathname: '/tasks/documents', search }} replace />} />
         <Route path="/budget" element={network || regional || officeManager ? <BudgetView api={api} session={session} /> : redirect} />
         <Route path="/" element={network ? <MonitoringView api={api} /> : redirect} />
         <Route path="/access" element={admin ? <AdminAccounts api={api} /> : redirect} />
@@ -104,9 +104,8 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
         <Route path="/my-region" element={regional && session.region_id ? <MonitoringView api={api} regionId={session.region_id} regional /> : redirect} />
         <Route path="/regions/:regionId" element={<RegionRoute api={api} session={session} home={home} />} />
         <Route path="/regions/:regionId/offices/:officeId" element={network || regional ? <LegacyOffice /> : redirect} />
-        <Route path="/calendar" element={engineer || operator || officeManager || regional || network
-          ? <WorkCalendar api={api} isAssignee={engineer || operator} /> : redirect} />
-        <Route path="/work" element={<Navigate to="/calendar" replace />} />
+        <Route path="/calendar" element={<Navigate to={{ pathname: '/tasks/calendar', search }} replace />} />
+        <Route path="/work" element={<Navigate to={{ pathname: '/tasks/calendar', search }} replace />} />
         <Route path="/readings" element={session.role === 'operator' && session.office_id ? <LiveReadings api={api} officeId={session.office_id} /> : redirect} />
         <Route path="/compare" element={network || regional ? <LiveComparison api={api} regionId={session.region_id ?? undefined} /> : redirect} />
         <Route path="*" element={<UnknownPage home={home} />} />
@@ -146,7 +145,7 @@ export default function App() {
   if (pathname === '/login') {
     const manager = ['network_manager', 'regional_manager', 'office_manager'].includes(session.role)
     const previous = typeof state?.from === 'string' ? state.from : ''
-    const allowed = /^\/reports(?:\?|$)/.test(previous) || manager && /^\/(?:instructions(?:\?|$)|offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(previous)
+    const allowed = /^\/(?:tasks(?:\/(?:calendar|documents))?|calendar|work|reports)(?:\?|$)/.test(previous) || manager && /^\/(?:instructions(?:\?|$)|offices\/[^/]+|regions\/[^/]+|suppliers(?:\?|$))/.test(previous)
     const from = allowed ? previous : navigation[session.role][0].path
     return <Navigate replace to={from} />
   }

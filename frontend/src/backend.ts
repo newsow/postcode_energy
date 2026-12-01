@@ -156,6 +156,9 @@ export function useApiQuery<T>(load: (signal: AbortSignal) => Promise<T>) {
 
 export function apiMessage(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.detail === 'Order requires a document') return 'Приложите акт или отчёт к ответу.'
+    if (error.detail === 'Report outside order scope') return 'Выберите документ из отделения или региона поручения.'
+    if (error.detail === 'Order already completed') return 'Поручение уже завершено.'
     if (error.status === 403) return 'У вашей учётной записи нет доступа к этому действию.'
     if (error.status === 404) return 'Запись не найдена или недоступна.'
     if (error.status === 409) return 'Такая запись уже существует.'
@@ -193,6 +196,7 @@ export interface Employee extends EmployeeProfile { id: string; login: string; r
 export interface Account extends Employee { region_id: string | null; office_id: string | null }
 export const workKinds = { inspection: 'Осмотр отделения', meter_check: 'Проверка счётчика', maintenance: 'Обслуживание оборудования' } as const
 export interface WorkTask {
+  order_id?: string | null
   id: string
   kind: keyof typeof workKinds
   title: string

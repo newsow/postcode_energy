@@ -200,6 +200,7 @@ hypotheses = Table(
 maintenance_tasks = Table(
     "maintenance_tasks", metadata, identifier(), ref("office_id", "offices"),
     ref("equipment_id", "equipment", nullable=True), ref("hypothesis_id", "hypotheses", nullable=True),
+    ref("order_id", "management_orders", nullable=True),
     ref("assignee_id", "users", nullable=True), Column("kind", String(80), nullable=False),
     Column("title", String(200)), Column("reason", Text), Column("instructions", Text),
     Column("due_at", timestamp, nullable=False), Column("reminder_at", timestamp),
@@ -236,7 +237,15 @@ management_orders = Table(
     Column("status", String(16), nullable=False, server_default="assigned"), Column("reply", Text),
     Column("created_at", timestamp, nullable=False, server_default=text("now()")),
     Column("completed_at", timestamp), Column("reminded_at", timestamp),
+    Column("requires_document", Boolean, nullable=False, server_default=text("false")),
     CheckConstraint("status IN ('assigned', 'in_progress', 'completed')", name="management_order_status"),
 )
 for field in ("region_id", "office_id", "assignee_id", "parent_id"):
     Index("ix_management_orders_" + field, management_orders.c[field])
+
+Index("ix_maintenance_tasks_order", maintenance_tasks.c.order_id)
+order_reports = Table(
+    "management_order_reports", metadata,
+    Column("order_id", String(64), ForeignKey("management_orders.id"), primary_key=True),
+    Column("report_id", String(64), ForeignKey("reports.id"), primary_key=True),
+)

@@ -41,6 +41,7 @@ export async function app(page: Page, role: Session['role'], override?: Override
     const custom = override?.(path, url, request.method(), request.postDataJSON())
     if (custom) return route.fulfill(custom)
     let rows: unknown[]
+    if (path === '/reports' || path === '/work-tasks' || path === '/management-orders' || path.endsWith('/documents')) return route.fulfill({ json: [] })
     if (path.endsWith('/employees')) return route.fulfill({ json: [] })
     if (path === '/office-directory') return route.fulfill({ json: offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id')) })
     if (path === '/offices') rows = offices.filter(row => !params.has('region_id') || row.region_id === params.get('region_id'))
