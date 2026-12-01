@@ -1,13 +1,14 @@
+import { ChevronRight, Search } from 'lucide-react'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import type { Api } from './backend'
+import type { Api, NamedRecord } from './backend'
 import { apiMessage, localMonthBounds, officeUrl, useApiQuery } from './backend'
-import { count, coverage, quantity, resources, rubles } from './format'
+import { count, coverage, quantity, regionLabel, resources, rubles } from './format'
 import { useDirectory } from './live-offices'
 import { AnalysisFilters, useAnalysisFilters } from './office-analysis'
 import { AppLink, Badge, Breadcrumbs, Empty, PageTitle, PanelHeading, Summary } from './ui'
-import { needsReview, officeState, totalAmount, type MonitoringData } from './monitoring-data'
-import { usePages } from './list-search'
+import { needsReview, officeState, totalAmount, type MonitoringData, type RegionStats } from './monitoring-data'
+import { matchesWords, usePages } from './list-search'
 import { matchesOffice, StatusFilter } from './OfficePicker'
 
 const NetworkMap = lazy(() => import('./NetworkMap'))
@@ -22,8 +23,12 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
   const result = useApiQuery(load)
   const data = result?.data
   const [offices, regions] = directory?.data ?? [[], []]
-  const officeCounts = new Map<string, number>()
-  for (const office of offices) officeCounts.set(office.region_id, (officeCounts.get(office.region_id) ?? 0) + 1)
+  const [highlighted, setHighlighted] = useState<string>()
+  const officeCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const office of offices) counts.set(office.region_id, (counts.get(office.region_id) ?? 0) + 1)
+    return counts
+  }, [offices])
   const region = regionId ? regions.find((entry) => entry.id === regionId) : undefined
   const filterQuery = { resource: filters.resource, period: filters.month }
   const rows = data?.regions ?? []
@@ -41,8 +46,6 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
       || (bv?.deviations ?? 0) - (av?.deviations ?? 0)
       || (bv?.offices ?? 0) - (av?.offices ?? 0) || a.name.localeCompare(b.name, 'ru')
   })
-  const withPotential = ordered.filter((row) => stats.get(row.id)?.potential != null)
-  const ranked = withPotential.length ? withPotential.slice(0, 5) : ordered
   const [params, setParams] = useSearchParams()
   const [searchText, setSearchText] = useState('')
   const statusFilter = params.get('status') ?? ''
@@ -52,18 +55,17 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
     return (!statusFilter || statusFilter === state) && matchesOffice(office, searchText)
   }).sort((a, b) => Number(needsReview(statuses.get(b.id))) - Number(needsReview(statuses.get(a.id)))) : []
   const officePage = usePages(visible, [regionId ?? '', searchText, statusFilter, filters.resource, filters.month], 12)
-  const regionPage = usePages(ranked, [filters.resource, filters.month], 6)
-  const map = <Suspense fallback={<p role="status">Загружаем карту…</p>}><NetworkMap {...{ regions, offices, stats, statuses, region }} filters={filterQuery} /></Suspense>
+  const map = <Suspense fallback={<p role="status">Загружаем карту…</p>}><NetworkMap {...{ regions, offices, stats, statuses, region, highlighted }} filters={filterQuery} /></Suspense>
   return <>
-    {regionId && <Breadcrumbs items={[...(regional ? [] : [{ label: 'Обзор сети', to: '/' }]), { label: region?.name ?? 'Регион' }]} />}
-    <PageTitle title={regionId ? region?.name ?? 'Мой регион' : 'Мониторинг сети'}>
+    {regionId && !regional && <Breadcrumbs items={[{ label: 'Обзор сети', to: '/' }, { label: region ? regionLabel(region.name) : 'Регион' }]} />}
+    <PageTitle title={region ? regionLabel(region.name) : regionId ? 'Мой регион' : 'Мониторинг сети'}>
       <AnalysisFilters filters={filters} />
     </PageTitle>
     {directory?.error && <p className="notice" role="alert">{apiMessage(directory.error)}</p>}
     {!!result?.error && <p className="notice" role="alert">{apiMessage(result.error)}</p>}
     <Summary metrics={[
       { label: 'Начисления', tone: totalAmount(rows, 'charge') != null ? 'info' : undefined, value: data ? rubles(totalAmount(rows, 'charge')) : '—',
-        hint: rows.some((item) => item.charge != null) ? `Полный расчёт у ${count(rows.reduce((sum, item) => sum + item.billed, 0))} из ${count(offices.length)} отделений` : undefined },
+        hint: directory?.data && rows.some((item) => item.charge != null) ? `Полный расчёт у ${count(rows.reduce((sum, item) => sum + item.billed, 0))} из ${count(offices.length)} отделений` : undefined },
       { label: 'Потенциальная экономия', tone: potential != null && potential > 0 ? 'positive' : undefined,
         value: data ? rubles(potential) : '—',
         hint: data ? 'Возможное снижение платежа при расходе на уровне прогноза.' +
@@ -71,7 +73,7 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
         note: potential != null && <dd className="metric-hint">Оценка в рублях для {count(pricedOffices)} из {count(officesInScope)} отделений</dd> },
       { tone: attention.length ? 'warning' : undefined, label: regionId ? 'Отделения с отклонениями' : 'Регионы с отклонениями',
         value: data && assessed ? count(regionId ? rows.reduce((sum, row) => sum + row.deviations, 0) : attention.length) : '—' },
-      { label: 'Отделения с оценкой', tone: data ? 'info' : undefined, value: data ? coverage(assessed, offices.length) : '—',
+      { label: 'Отделения с оценкой', tone: data ? 'info' : undefined, value: data && directory?.data ? coverage(assessed, offices.length) : '—',
         hint: data && offices.length ? `${count(assessed)} из ${count(offices.length)} отделений` : undefined },
     ]} />
     {regionId ? <div className="network-layout live-region-layout">
@@ -99,20 +101,38 @@ export function MonitoringView({ api, regionId, regional = false }: { api: Api; 
       </section>
     </div> : <div className="network-layout live-network-layout">
       {map}
-      <section className="panel region-ranking">
-        <PanelHeading title={withPotential.length ? 'Потенциал снижения платежей' : 'Отделения по регионам'} />
-        {!directory ? <p className="panel-foot" role="status">Загружаем регионы…</p> : !ranked.length
-          ? <Empty title="Сеть пока не заполнена" description="Добавьте отделения в реестр." />
-          : <ul className="ranking-list live-ranking">{regionPage.rows.map((item) => {
-            const stat = stats.get(item.id)
-            return <li key={item.id}><AppLink className="live-rank-item" to={regionUrl(item.id)} query={filterQuery}>
-              <span><strong>{item.name}</strong><small>Оценено {count(stat?.assessed ?? 0)} из {count(officeCounts.get(item.id) ?? 0)}</small></span>
-              <span className="rank-value">{stat?.potential != null ? rubles(Number(stat.potential)) : stat?.assessed
-                ? <><b>{count(stat.deviations)}</b> с отклонениями</> : 'Нет оценки'}</span>
-            </AppLink></li>
-          })}</ul>}
-        {ranked.length > 6 && regionPage.controls}
-      </section>
+      <RegionRanking regions={ordered} stats={stats} counts={officeCounts} filters={filterQuery} highlight={setHighlighted}
+        loading={!directory || !result || filters.pending} failed={!!directory?.error || !!result?.error} />
     </div>}
   </>
+}
+
+function RegionRanking({ regions, stats, counts, filters, loading, failed, highlight }: {
+  regions: NamedRecord[]; stats: Map<string, RegionStats>; counts: Map<string, number>
+  filters: Record<string, string>; loading: boolean; failed: boolean; highlight: (id?: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const visible = regions.filter(region => matchesWords(query, region.name))
+  const maxAmount = Number(stats.get(regions[0]?.id)?.potential ?? 0)
+  const priced = regions.some(region => stats.get(region.id)?.potential != null)
+  return <section className="panel region-ranking">
+    <PanelHeading title={priced ? 'Потенциал снижения платежей' : 'Отделения по регионам'} />
+    <label className="ranking-search"><Search size={16} aria-hidden="true" />
+      <input type="search" aria-label="Найти регион" placeholder="Найти регион" value={query} onChange={event => setQuery(event.target.value)} />
+    </label>
+    {loading ? <p className="panel-foot" role="status">Загружаем регионы…</p>
+      : !visible.length ? <p className="panel-foot" role="status">{failed ? 'Список недоступен.' : query ? 'Регион не найден.' : 'В реестре пока нет отделений.'}</p>
+        : <ul className="ranking-list live-ranking">{visible.map(region => {
+          const stat = stats.get(region.id)
+          const amount = stat?.potential == null ? null : Number(stat.potential)
+          return <li key={region.id}><AppLink className="live-rank-item" to={regionUrl(region.id)} query={filters}
+            onMouseEnter={() => highlight(region.id)} onMouseLeave={() => highlight()} onFocus={() => highlight(region.id)} onBlur={() => highlight()}>
+            <span className="rank-label"><strong>{regionLabel(region.name)}</strong><small>{stat ? `Отделений с оценкой · ${count(stat.assessed)} из ${count(counts.get(region.id) ?? 0)}` : `Отделений в реестре · ${count(counts.get(region.id) ?? 0)}`}</small></span>
+            <span className="rank-value">{amount != null ? rubles(amount) : !priced && stat?.assessed ? `${count(stat.deviations)} с отклонениями` : failed ? 'Сводка недоступна' : 'Нет оценки'}
+              {amount != null && maxAmount > 0 && <span className="amount-track" aria-hidden="true"><i style={{ width: `${amount / maxAmount * 100}%` }} /></span>}
+            </span>
+            <ChevronRight className="ranking-arrow" size={16} aria-hidden="true" />
+          </AppLink></li>
+        })}</ul>}
+  </section>
 }

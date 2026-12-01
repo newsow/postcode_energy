@@ -1,4 +1,5 @@
 import { ManagementOrders } from './ManagementOrders'
+import { LogOut, CircleUserRound } from 'lucide-react'
 import { Reports } from './Reports'
 import { SupplierOverview } from './SupplierOverview'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -48,7 +49,7 @@ function Header({ session, home, onLogout }: { session: Session; home: string; o
           (path === '/' || path === '/my-region') && pathname.startsWith('/regions/') ||
           path === '/my-office' && !!session.office_id && pathname === officeUrl(session.office_id)) ? 'page' : undefined}>{label}</AppLink>)}
     </nav>
-    <div className="header-tools"><span className="account-name">{accountRoles[session.role]}</span><button className="button logout-button" onClick={onLogout}>Выйти</button></div>
+    <div className="header-tools"><span className="account-name"><CircleUserRound size={16} aria-hidden="true" />{accountRoles[session.role]}</span><button className="button logout-button" aria-label="Выйти" title="Выйти" onClick={onLogout}><LogOut size={17} aria-hidden="true" /></button></div>
   </div></header>
 }
 
@@ -80,14 +81,15 @@ function Authenticated({ session, onLogout, onExpired }: { session: Session; onL
   const officeManager = session.role === 'office_manager'
   const home = navigation[session.role][0].path
   const current = pathname === '/reports' ? { label: 'Отчёты' } : navigation[session.role].find(item => item.path === pathname)
-  const fit = network && pathname === '/' || (network || regional) && (pathname === '/offices' || pathname === '/my-region' || /^\/regions\/[^/]+$/.test(pathname))
+  const monitoring = network && pathname === '/' || (network || regional) && (pathname === '/my-region' || /^\/regions\/[^/]+$/.test(pathname))
+  const fit = monitoring || (network || regional) && pathname === '/offices'
   const redirect = <Navigate to={home} replace />
 
   return <div className={fit ? 'app-shell app-shell--fit' : 'app-shell'}>
     <a href="#main-content" className="skip-link">К основному содержанию</a>
     <Header session={session} home={home} onLogout={onLogout} />
-    <main id="main-content" className={fit ? 'app-main app-main--fit' : 'app-main'}>
-      {current && pathname !== '/suppliers' && pathname !== '/my-region' && pathname !== '/settings' && <Breadcrumbs items={[
+    <main id="main-content" className={`app-main${fit ? ' app-main--fit' : ''}${monitoring ? ' app-main--monitoring' : ''}`}>
+      {current && pathname !== '/' && pathname !== '/suppliers' && pathname !== '/my-region' && pathname !== '/settings' && <Breadcrumbs items={[
         ...(home !== pathname ? [{ label: navigation[session.role][0].label, to: home }] : []), { label: current.label },
       ]} />}
       <Routes>
