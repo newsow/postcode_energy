@@ -101,7 +101,7 @@ jobs:
       group: postcode-vm
       cancel-in-progress: false
     env:
-      POSTCODE_VM_HOST: 89.169.143.56
+      POSTCODE_VM_HOST: 51.250.85.180
     steps:
       - uses: actions/checkout@v7
         with:

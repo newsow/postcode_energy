@@ -34,7 +34,7 @@ Playwright запускает Vite на локальном порту 5193. Те
 
 ```sh
 npm ci
-POSTCODE_API_PROXY_TARGET=https://89.169.143.56 npm run dev -- --host 127.0.0.1 --port 5180 --strictPort
+POSTCODE_API_PROXY_TARGET=https://51.250.85.180 npm run dev -- --host 127.0.0.1 --port 5180 --strictPort
 ```
 
 Откройте [http://127.0.0.1:5180/login](http://127.0.0.1:5180/login) и войдите с учёткой на VM. Для этого режима оставьте `VITE_API_URL` пустой, чтобы браузер отправлял запросы через локальный прокси.
