@@ -873,3 +873,7 @@ ol.breadcrumbs { list-style: none; padding: 0; margin: 0; }
 .material-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .form .check-line { display: flex; align-items: center; gap: 8px; flex-direction: row; }
 .form .check-line input { width: 16px; height: 16px; min-height: 0; accent-color: var(--blue); }
+.order-detail .order-requirement { margin: 0; font-weight: 500; color: var(--ink); }
+.order-materials .notice { color: var(--ink); }
+
+.form .order-field-help, .archive-empty p { margin: 0 0 6px; }

@@ -43,7 +43,7 @@ class OrderAction(Input):
 
     @model_validator(mode="after")
     def check_reply(self):
-        if (self.action == "complete") != (self.reply is not None):
+        if self.action != "complete" and self.reply is not None:
             raise ValueError("Provide a reply when completing the order")
         if self.report_ids and self.action != "complete":
             raise ValueError("Attach reports when completing the order")
@@ -202,10 +202,12 @@ def act(order_id: Id, body: OrderAction, db: Db, user: User) -> Order:
                 raise HTTPException(422, "Report outside order scope")
             db.execute(insert(order_reports).values([{"order_id": order_id, "report_id": key} for key in ids])
                        .on_conflict_do_nothing())
-        if order["requires_document"] and not db.scalar(
+        if (order["requires_document"] or not body.reply) and not db.scalar(
             documents_query(order, user).join(order_reports, order_reports.c.report_id == reports.c.id)
             .where(order_reports.c.order_id == order_id).with_only_columns(reports.c.id).limit(1)
         ):
-            raise HTTPException(422, "Order requires a document")
+            raise HTTPException(422, "Order requires a document" if order["requires_document"] else "Reply or document required")
+        if not body.reply:
+            values["reply"] = "Результат приведён в приложенных документах."
     change(db, orders, order_id, values)
     return find(db, user, order_id)

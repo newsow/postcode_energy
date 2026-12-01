@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { accountRoles, apiMessage, listAll, officeUrl, useApiQuery, type Api, type NamedRecord, type Session } from './backend'
 import { RegionField } from './RegionField'
+import type { ReportEntry } from './Reports'
 import { OrderMaterials } from './OrderMaterials'
 import { dateLabel, regionLabel } from './format'
 import { matchesWords, usePages } from './list-search'
@@ -34,11 +35,12 @@ export function OrderForm({ api, session, parent, close, saved }: {
   const [level, setLevel] = useState<Recipient['role']>(network ? 'regional_manager' : 'office_manager')
   const [needle, setNeedle] = useState('')
   const [chosen, setChosen] = useState('')
+  const [required, setRequired] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
   const regions = useApiQuery(useCallback((signal: AbortSignal) =>
-    network ? listAll<NamedRecord>(api, '/regions', signal) : Promise.resolve([]), [api, network, attempt]))
+    network ? listAll<NamedRecord>(api, '/regions', signal) : Promise.resolve([]), [api, network, attempt]), 30000)
   // Registry imports may contain multiple IDs for the same displayed region.
   const groups = useMemo(() => {
     const byName = new Map<string, { id: string; name: string; ids: string[] }>()
@@ -55,7 +57,7 @@ export function OrderForm({ api, session, parent, close, saved }: {
     const lists = await Promise.all(ids.map(id =>
       listAll<Recipient>(api, '/management-recipients?' + new URLSearchParams({ region_id: id }), signal)))
     return lists.flat().sort((a, b) => (a.office_name ?? a.name).localeCompare(b.office_name ?? b.name, 'ru', { numeric: true }))
-  }, [api, groups, network, region, session.region_id, attempt]))
+  }, [api, groups, network, region, session.region_id, attempt]), 30000)
   const candidates = (people?.data ?? []).filter(person => person.role === level)
   const matches = candidates.filter(person => matchesWords(needle, person.name, person.office_name, person.postal_code))
   const recipient = candidates.length === 1 ? candidates[0] : candidates.find(person => person.id === chosen)
@@ -68,10 +70,12 @@ export function OrderForm({ api, session, parent, close, saved }: {
     setBusy(true)
     setError('')
     try {
-      const row = await api<Order>('/management-orders', { method: 'POST', body: JSON.stringify({
-        assignee_id: recipient.id, title: String(values.get('title')).trim(), instruction: String(values.get('instruction')).trim(),
-        due_on: values.get('due_on'), ...(values.has('requires_document') && { requires_document: true }), parent_id: parent?.id ?? null,
-      }) })
+      const title = String(values.get('title')).trim()
+      const instruction = String(values.get('instruction')).trim()
+      if (!title || !instruction) { setError(!title ? 'Введите тему поручения.' : 'Опишите, что должен сделать исполнитель.'); return }
+      const row = await api<Order>('/management-orders', { method: 'POST', signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ assignee_id: recipient.id, title, instruction, due_on: values.get('due_on'),
+          parent_id: parent?.id ?? null, ...(required && { requires_document: true }) }) })
       saved(row.id)
     } catch (e) { setError(apiMessage(e)) } finally { setBusy(false) }
   }
@@ -109,10 +113,11 @@ export function OrderForm({ api, session, parent, close, saved }: {
       <label>Тема<input name="title" defaultValue={parent?.title} maxLength={200} required /></label>
       <label>Что сделать<textarea name="instruction" rows={3} maxLength={1000} required /></label>
       <label>Срок исполнения (мск)<input type="date" name="due_on" defaultValue={parent?.due_on} required /></label>
-      <label className="check-line"><input type="checkbox" name="requires_document" />Для ответа нужен акт или отчёт</label>
+      <label className="check-line"><input type="checkbox" name="requires_document" checked={required} onChange={event => setRequired(event.target.checked)} />Для ответа нужен акт или отчёт</label>
+      {required && <p className="order-field-help">Документ приложит исполнитель при завершении поручения.</p>}
       {error && <p role="alert" className="form-error">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button" onClick={close}>Отмена</button>
-        <button className="button button-primary" disabled={busy || !recipient}>Выдать поручение</button></div>
+        <button className="button button-primary" disabled={busy || !recipient}>{busy ? 'Выдаём поручение…' : 'Выдать поручение'}</button></div>
     </form>
   </Dialog>
 }
@@ -122,19 +127,38 @@ export function OrderDetail({ api, session, order, close, choose, delegate, refr
   delegate: (parent: Order) => void; refresh: (row: Order) => void
 }) {
   const [reply, setReply] = useState('')
-  const [reportIds, setReportIds] = useState<string[]>([])
-  const [hasDocument, setHasDocument] = useState(false)
+  const [attachments, setAttachments] = useState<ReportEntry[]>([])
+  const answerField = useRef<HTMLTextAreaElement>(null)
+  const [hasDocument, setHasDocument] = useState<boolean | undefined>()
+  const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const children = useApiQuery(useCallback((signal: AbortSignal) => order.office_id ? Promise.resolve([]) :
     listAll<Order>(api, '/management-orders?' + new URLSearchParams({ parent_id: order.id }), signal), [api, order.id, order.office_id]))
   const page = usePages(children?.data ?? [], [order.id], 5)
   async function act(action: 'start' | 'remind' | 'complete') {
+    if (busy) return
+    const hasEvidence = attachments.length > 0 || hasDocument
+    if (action === 'complete' && order.requires_document && !attachments.length && hasDocument === undefined) {
+      setError('Не удалось подтвердить наличие документа. Дождитесь загрузки материалов или приложите отчёт к ответу.')
+      return
+    }
+    if (action === 'complete' && order.requires_document && !hasEvidence) {
+      setError('Для этого поручения нужен документ. Выберите его в архиве или создайте отчёт.')
+      return
+    }
+    const comment = reply.trim()
+    if (action === 'complete' && !comment && !hasEvidence) {
+      setError('Напишите ответ по поручению или приложите отчёт.')
+      answerField.current?.focus()
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const updated = await api<Order>(orderPath(order.id), { method: 'PATCH',
-        body: JSON.stringify({ action, ...(action === 'complete' ? { reply: reply.trim(), ...(reportIds.length && { report_ids: reportIds }) } : {}) }) })
+      const updated = await api<Order>(orderPath(order.id), { method: 'PATCH', signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ action, ...(action === 'complete' && { reply: comment || null, ...(attachments.length > 0 && { report_ids: attachments.map(doc => doc.id) }) }) }) })
+      if (action === 'complete') setSent(true)
       refresh(updated)
     } catch (e) { setError(apiMessage(e)) } finally { setBusy(false) }
   }
@@ -146,6 +170,7 @@ export function OrderDetail({ api, session, order, close, choose, delegate, refr
       <div><dt>Срок (мск)</dt><dd><Due order={order} /></dd></div>
     </dl>
     <p className="order-text">{order.instruction}</p>
+    {order.requires_document && <p className="order-requirement">Для ответа обязателен акт или отчёт.</p>}
     {order.office_id && <Link to={officeUrl(order.office_id)}>Открыть отделение</Link>}
     {order.parent_id && session.role !== 'office_manager' && <button className="calendar-task-link" onClick={() => choose(order.parent_id!)}>Исходное поручение</button>}
     {!!children?.error && <p role="alert">{apiMessage(children.error)}</p>}
@@ -153,16 +178,17 @@ export function OrderDetail({ api, session, order, close, choose, delegate, refr
       {page.rows.map(row => <li key={row.id}><button className="calendar-task-link" onClick={() => choose(row.id)}>{row.title} · {row.office_name}</button><State order={row} /></li>)}
       </ul>{children.data.length > 5 && page.controls}</section>}
     {order.reminded_at && <p className="order-reminder" role="status">Последнее напоминание · {stamp.format(new Date(order.reminded_at))} мск</p>}
-    <OrderMaterials api={api} order={order} reportIds={reportIds} select={setReportIds} onDocuments={setHasDocument} />
+    <OrderMaterials api={api} order={order} attachments={attachments} select={docs => { setAttachments(docs); setError('') }} onDocuments={setHasDocument} />
+    {sent && <p className="notice" role="status">Ответ отправлен постановщику.</p>}
     {order.reply && <section><h3>Ответ исполнителя</h3><p className="order-text">{order.reply}</p>
       {order.completed_at && <small>{stamp.format(new Date(order.completed_at))} мск</small>}</section>}
-    {order.can_reply && <label className="field-control">Ответ по поручению<textarea rows={3} maxLength={1000} value={reply} onChange={e => setReply(e.target.value)} /></label>}
+    {order.can_reply && <label className="field-control">Ответ по поручению<textarea ref={answerField} placeholder="Опишите результат или приложите документ" rows={3} maxLength={1000} value={reply} onChange={e => { setReply(e.target.value); setError('') }} /></label>}
     {error && <p role="alert" className="form-error">{error}</p>}
     <div className="dialog-actions">
       {order.can_delegate && <button className="button" onClick={() => delegate(order)}>Поручить отделению</button>}
       {order.can_remind && <button className="button" disabled={busy} onClick={() => act('remind')}>Напомнить</button>}
       {order.can_reply && order.status === 'assigned' && <button className="button" disabled={busy} onClick={() => act('start')}>Взять в работу</button>}
-      {order.can_reply && <button className="button button-primary" disabled={busy || !reply.trim() || order.requires_document && !hasDocument && !reportIds.length} onClick={() => act('complete')}>Завершить с ответом</button>}
+      {order.can_reply && <button className="button button-primary" disabled={busy} onClick={() => act('complete')}>{busy ? 'Отправляем…' : 'Завершить с ответом'}</button>}
     </div>
   </div></Dialog>
 }

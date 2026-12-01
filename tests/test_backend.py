@@ -1063,3 +1063,22 @@ def test_order_requires_scoped_evidence_and_receives_work_act(live):
     login(client, "chief")
     assert {r["id"] for r in request(client, "GET", path + "/documents")} == {act, energy}
     assert request(client, "GET", path)["reply"] == reply["reply"]
+
+
+@pytest.mark.parametrize("required", [True, False])
+def test_manager_can_reply_with_only_a_document(live, required):
+    client, _ = live
+    login(client, "regional_manager")
+    order = request(client, "POST", "management-orders", 201, json={
+        "title": "Сверка", "instruction": "Проверить начисления", "assignee_id": "office_manager",
+        "due_on": "2026-12-10", "requires_document": required,
+    })
+    path = "management-orders/" + order["id"]
+    login(client, "office_manager")
+    request(client, "PATCH", path, 422, json={"action": "complete"})
+    assert request(client, "GET", path)["status"] == "assigned"
+    report = request(client, "POST", "offices/demo-145/reports", json={"kind": "energy", "month": "2025-01-01", "resource": "heat"})
+    completed = request(client, "PATCH", path, json={"action": "complete", "report_ids": [report["id"]]})
+    assert completed["status"] == "completed" and completed["reply"]
+    login(client, "regional_manager")
+    assert [r["id"] for r in request(client, "GET", path + "/documents")] == [report["id"]]

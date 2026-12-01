@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Download, FileText, ZoomIn, ZoomOut } from 'lucide-react'
-import { apiMessage, officeUrl, useApiQuery, type Api } from './backend'
+import { ApiError, apiMessage, officeUrl, useApiQuery, type Api } from './backend'
 import { type Resource } from './format'
 import { Dialog, PanelHeading } from './ui'
 
@@ -20,15 +20,15 @@ export function CreateReport({ api, officeId, month, resource, heat, onCreated }
     setBusy(true)
     setError('')
     try {
-      const row = await api<ReportEntry>(officeUrl(officeId) + '/reports', { method: 'POST',
+      const row = await api<ReportEntry>(officeUrl(officeId) + '/reports', { method: 'POST', signal: AbortSignal.timeout(30000),
         body: JSON.stringify({ month: month + '-01', kind: heat ? 'heat' : 'energy', resource: heat ? 'heat' : resource }) })
       if (onCreated) onCreated(row)
       else navigate('/tasks/documents?document=' + encodeURIComponent(row.id))
-    } catch (e) { setError(apiMessage(e)) }
+    } catch (e) { setError(e instanceof ApiError && e.status === 404 ? 'Для этого отделения нет данных по выбранному отчёту. Проверьте ресурс и отчётный месяц.' : apiMessage(e)) }
     finally { setBusy(false) }
   }
   return <div className="create-report"><button className="button" disabled={busy} onClick={create}>
-    <FileText size={15} />{busy ? 'Готовим отчёт…' : 'Сформировать отчёт'}</button>
+    <FileText size={15} />{busy ? 'Готовим отчёт…' : onCreated ? 'Сформировать и приложить' : 'Сформировать отчёт'}</button>
     {error && <span role="alert" className="form-error">{error}</span>}</div>
 }
 
